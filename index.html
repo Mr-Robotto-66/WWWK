@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>What's Wrong with Kieran?</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%237c2f3b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <div id="ui">
+    <header id="hud" hidden>
+      <div class="stat">
+        <span class="stat-label">Time</span>
+        <strong id="timer">3:00</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Strikes</span>
+        <div id="hearts" aria-label="Strikes remaining"></div>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Cleared</span>
+        <strong id="cleared">0/8</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Score</span>
+        <strong id="score">0</strong>
+      </div>
+      <button id="mute" type="button" aria-pressed="false">Sound</button>
+    </header>
+
+    <button id="zoomout" type="button" hidden>Zoom Out</button>
+    <p id="hint" hidden>Hold to grab. Ease it into the glowing tray. Esc backs out.</p>
+    <div id="tooltip" hidden></div>
+
+    <section id="title" class="panel">
+      <p class="eyebrow">Field Hospital · Table 3</p>
+      <h1>What's Wrong<br />with Kieran?</h1>
+      <p class="lede">Seven things are rattling around in there. The eighth one is the whole bit.</p>
+      <ul class="rules">
+        <li>Click a glowing cavity, then hold the mouse to pinch with the tweezers.</li>
+        <li>Carry the piece into the glowing tray. Touch the metal and the buzzer fires.</li>
+        <li>Three buzzes, or a clock that hits zero, and this becomes malpractice.</li>
+        <li>The back rolls him over. The head stays locked until everything else is out.</li>
+      </ul>
+      <button id="start" type="button">Start Operation</button>
+      <p id="records" class="records"></p>
+    </section>
+
+    <section id="stamp" class="stamp" hidden>
+      <p class="stamp-kicker">Extracted</p>
+      <h2 id="stamp-part"></h2>
+      <p id="stamp-ailment"></p>
+      <p id="stamp-dx"></p>
+    </section>
+
+    <section id="chart" class="chart" hidden>
+      <p class="eyebrow">Post-Op Chart</p>
+      <h2 id="chart-headline"></h2>
+      <p id="chart-sub"></p>
+      <ol id="chart-list"></ol>
+      <dl id="chart-stats"></dl>
+      <p id="chart-rank"></p>
+      <button id="again" type="button">Play Again</button>
+    </section>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
