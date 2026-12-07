@@ -381,12 +381,17 @@ function driveTweezers() {
     return;
   }
 
+  // Tips track the cursor even when nothing is pinched. A sidewall only
+  // buzzes while the left button is held and an item is being dragged.
+  const draggingItem = pointerDown && holding;
   const samples = [];
-  if (holding) samples.push(probe(active, active.pieceX, active.pieceY, active.pieceRadius));
-  samples.push(sampleTip('l'), sampleTip('r'));
+  if (draggingItem) {
+    samples.push(probe(active, active.pieceX, active.pieceY, active.pieceRadius));
+    samples.push(sampleTip('l'), sampleTip('r'));
+  }
 
   const hit = samples.find((sample) => sample && sample.hit);
-  const pieceSample = holding ? samples[0] : null;
+  const pieceSample = draggingItem ? samples[0] : null;
   if (hit) {
     onBuzz(hit.spark);
     return;
