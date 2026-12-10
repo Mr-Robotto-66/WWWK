@@ -173,8 +173,10 @@ export function createCavities(parent) {
       cavity.done = false;
       cavity.stage = 'closed';
       cavity.cutDist = 0;
+      cavity.cutDir = 0;
       cavity.stitchIndex = 0;
       cavity.stitchDist = 0;
+      cavity.stitchDir = 0;
       cavity.knotArmed = true;
       cavity.openAmt = 0;
       cavity.stowed = false;
@@ -322,63 +324,47 @@ const NICK_BAND = 0.05;
 export function traceCut(cavity, x, y) {
   if (cavity.stage !== 'closed') return { nick: false, done: false };
   const meas = cavity.guideMeas;
-  const lead = pointAlong(meas, cavity.cutDist);
-  const fromLead = Math.hypot(x - lead.x, y - lead.y);
   const sample = sampleGuide(meas, x, y);
-  if (
-    sample.dist <= CUT_BAND
-    && sample.along >= cavity.cutDist - 0.012
-    && sample.along <= cavity.cutDist + CUT_REACH
-  ) {
-    cavity.cutDist = Math.max(cavity.cutDist, sample.along);
+  if (!cavity.cutDir) {
+    const dir = chooseDir(meas, sample);
+    if (!dir) return { nick: awayFromEnds(meas, x, y), done: false };
+    cavity.cutDir = dir;
   }
-  if (
-    sample.dist <= CUT_BAND
-    && sample.along >= meas.length - 0.014
-    && cavity.cutDist >= meas.length - 0.05
-  ) {
-    cavity.cutDist = meas.length;
-  }
-  const done = cavity.cutDist >= meas.length - 0.004;
-  if (done) cavity.cutDist = meas.length;
-  return { nick: !done && fromLead > NICK_BAND, done };
+  const step = advanceTrace(meas, sample, cavity.cutDir, cavity.cutDist);
+  cavity.cutDist = step.next;
+  const lead = pointAlong(meas, step.leadAlong);
+  const fromLead = Math.hypot(x - lead.x, y - lead.y);
+  return { nick: !step.done && fromLead > NICK_BAND, done: step.done };
 }
 
 export function traceStitch(cavity, x, y) {
   if (cavity.stage !== 'extracted') return { nick: false, done: cavity.stage === 'stitched', advanced: false };
   const meas = cavity.guideMeas;
-  const lead = pointAlong(meas, cavity.stitchDist);
-  const fromLead = Math.hypot(x - lead.x, y - lead.y);
   const sample = sampleGuide(meas, x, y);
-  if (
-    sample.dist <= CUT_BAND
-    && sample.along >= cavity.stitchDist - 0.012
-    && sample.along <= cavity.stitchDist + CUT_REACH
-  ) {
-    cavity.stitchDist = Math.max(cavity.stitchDist, sample.along);
+  if (!cavity.stitchDir) {
+    const dir = chooseDir(meas, sample);
+    if (!dir) return { nick: awayFromEnds(meas, x, y), done: false, advanced: false };
+    cavity.stitchDir = dir;
   }
-  if (
-    sample.dist <= CUT_BAND
-    && sample.along >= meas.length - 0.014
-    && cavity.stitchDist >= meas.length - 0.05
-  ) {
-    cavity.stitchDist = meas.length;
-  }
+  const step = advanceTrace(meas, sample, cavity.stitchDir, cavity.stitchDist);
+  cavity.stitchDist = step.next;
   const before = cavity.stitchIndex;
-  while (cavity.stitchIndex < cavity.knotPts.length && cavity.stitchDist + 0.004 >= knotDistance(cavity, cavity.stitchIndex)) {
+  while (
+    cavity.stitchIndex < cavity.knotPts.length
+    && cavity.stitchDist + 0.004 >= knotDistance(cavity, cavity.stitchIndex)
+  ) {
     cavity.stitchIndex += 1;
   }
-  const done = cavity.stitchDist >= meas.length - 0.004;
-  if (done) {
-    cavity.stitchDist = meas.length;
-    cavity.stitchIndex = cavity.knotPts.length;
-  }
-  return { nick: !done && fromLead > NICK_BAND, done, advanced: cavity.stitchIndex > before };
+  if (step.done) cavity.stitchIndex = cavity.knotPts.length;
+  const lead = pointAlong(meas, step.leadAlong);
+  const fromLead = Math.hypot(x - lead.x, y - lead.y);
+  return { nick: !step.done && fromLead > NICK_BAND, done: step.done, advanced: cavity.stitchIndex > before };
 }
 
 export function cancelCut(cavity) {
   if (!cavity || cavity.stage !== 'closed') return;
   cavity.cutDist = 0;
+  cavity.cutDir = 0;
 }
 
 export function finishCut(cavity) {
@@ -390,6 +376,7 @@ export function finishExtract(cavity) {
   cavity.stage = 'extracted';
   cavity.stitchIndex = 0;
   cavity.stitchDist = 0;
+  cavity.stitchDir = 0;
   cavity.knotArmed = true;
 }
 
@@ -600,8 +587,10 @@ function buildCavity(def, hazard) {
     done: false,
     stage: 'closed',
     cutDist: 0,
+    cutDir: 0,
     stitchIndex: 0,
     stitchDist: 0,
+    stitchDir: 0,
     knotArmed: true,
     openAmt: 0,
     stowed: false,
@@ -679,11 +668,17 @@ function presentCavity(cavity, dt, elapsed) {
   cavity.tray.visible = open;
   cavity.piece.visible = open && !cavity.stowed;
 
+  const cutFromEnd = cavity.cutDir === -1;
+  const cutEdge = cutFromEnd ? cavity.guideMeas.length - cavity.cutDist : cavity.cutDist;
   for (const dash of cavity.markDashes) {
-    dash.visible = cavity.stage === 'closed' && dash.userData.along >= cavity.cutDist - 0.001;
+    const ahead = cutFromEnd
+      ? dash.userData.along <= cutEdge + 0.001
+      : dash.userData.along >= cutEdge - 0.001;
+    dash.visible = cavity.stage === 'closed' && ahead;
   }
   for (const bit of cavity.slitBits) {
-    bit.visible = cavity.stage === 'closed' && cavity.cutDist > 0.002 && bit.userData.along <= cavity.cutDist;
+    const opened = cutFromEnd ? bit.userData.along >= cutEdge : bit.userData.along <= cutEdge;
+    bit.visible = cavity.stage === 'closed' && cavity.cutDist > 0.002 && opened;
   }
 
   if (cavity.flash > 0 && cavity.stage === 'closed') {
@@ -703,9 +698,11 @@ function presentCavity(cavity, dt, elapsed) {
 
   cavity.knotGroup.visible = cavity.stage === 'extracted';
   if (cavity.stage === 'extracted') {
+    const lastKnot = cavity.knotMeshes.length - 1;
+    const fromEnd = cavity.stitchDir === -1;
     cavity.knotMeshes.forEach((mesh, i) => {
-      const current = i === cavity.stitchIndex;
-      const tied = i < cavity.stitchIndex;
+      const current = fromEnd ? i === lastKnot - cavity.stitchIndex : i === cavity.stitchIndex;
+      const tied = fromEnd ? i > lastKnot - cavity.stitchIndex : i < cavity.stitchIndex;
       mesh.material.color.setHex(tied ? 0xf4efe4 : 0xfff6ea);
       mesh.material.emissive.setHex(current ? 0xffe1a8 : 0x000000);
       mesh.material.emissiveIntensity = current ? 0.7 + 0.3 * Math.sin(elapsed * 8) : 0;
@@ -826,6 +823,48 @@ function knotDistance(cavity, index) {
   if (index <= 0) return Math.min(0.01, cavity.guideMeas.length * 0.2);
   const last = cavity.knotPts.length - 1;
   return cavity.guideMeas.length * (index / last);
+}
+
+function chooseDir(meas, sample) {
+  const nearStart = sample.dist <= CUT_BAND && sample.along <= CUT_REACH;
+  const nearEnd = sample.dist <= CUT_BAND && sample.along >= meas.length - CUT_REACH;
+  if (!nearStart && !nearEnd) return 0;
+  if (nearStart && nearEnd) return sample.along <= meas.length * 0.5 ? 1 : -1;
+  return nearEnd ? -1 : 1;
+}
+
+function awayFromEnds(meas, x, y) {
+  const start = pointAlong(meas, 0);
+  const end = pointAlong(meas, meas.length);
+  const fromEnds = Math.min(
+    Math.hypot(x - start.x, y - start.y),
+    Math.hypot(x - end.x, y - end.y)
+  );
+  return fromEnds > NICK_BAND;
+}
+
+function advanceTrace(meas, sample, dir, covered) {
+  const progressed = dir === 1 ? sample.along : meas.length - sample.along;
+  let next = covered;
+  if (
+    sample.dist <= CUT_BAND
+    && progressed >= covered - 0.012
+    && progressed <= covered + CUT_REACH
+  ) {
+    next = Math.max(covered, progressed);
+  }
+  const finishAlong = dir === 1 ? meas.length : 0;
+  if (
+    sample.dist <= CUT_BAND
+    && Math.abs(sample.along - finishAlong) <= 0.014
+    && next >= meas.length - 0.05
+  ) {
+    next = meas.length;
+  }
+  const done = next >= meas.length - 0.004;
+  if (done) next = meas.length;
+  const leadAlong = dir === 1 ? next : meas.length - next;
+  return { next, done, leadAlong };
 }
 
 function measureGuide(points) {
