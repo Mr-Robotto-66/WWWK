@@ -169,8 +169,11 @@ function frame(now) {
   kieran.setWince(state === 'operate' ? warned : 0);
   kieran.update(dt, faceTarget);
   cavities.update(dt, elapsed);
-  const backCavity = cavities.list.find((cavity) => cavity.id === 'back');
-  cavities.backMarker.visible = !backCavity.done && Math.abs(kieran.group.rotation.z) < 1.2;
+  const faceUp = Math.abs(kieran.group.rotation.z) < 1.2;
+  for (const marker of cavities.flipMarkers) {
+    const cavity = cavities.list.find((item) => item.id === marker.id);
+    marker.group.visible = !cavity.done && faceUp;
+  }
   tweezers.update(dt);
   updateConfetti(dt);
   audio.update(dt, state === 'operate' ? warned : 0);
@@ -252,7 +255,8 @@ function openCavity(cavity) {
     audio.clunk();
     return;
   }
-  if (cavity.id === 'back' && kieran.group.rotation.z < 1) {
+  const flipsOver = cavities.flipMarkers.some((marker) => marker.id === cavity.id);
+  if (flipsOver && kieran.group.rotation.z < 1) {
     active = cavity;
     startFlip(Math.PI, () => zoomTo(cavity));
     return;
@@ -728,7 +732,8 @@ function updateHover() {
     return;
   }
   canvas.style.cursor = 'pointer';
-  const target = cavity.id === 'back' ? cavities.backMarker : cavity.group;
+  const marker = cavities.flipMarkers.find((item) => item.id === cavity.id);
+  const target = marker ? marker.group : cavity.group;
   target.getWorldPosition(hoverPoint);
   hoverPoint.project(view.camera);
   const x = (hoverPoint.x * 0.5 + 0.5) * window.innerWidth;

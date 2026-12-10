@@ -47,8 +47,8 @@ const DEFS = [
     points: 600,
     piece: 'chip',
     pieceRadius: 0.026,
-    position: [-0.4, 0.22, 0.58],
-    normal: [0, 1, 0],
+    position: [-0.28, -0.2, 0.5],
+    normal: [0, -1, 0],
     exit: [-1, 0, 0],
     camDist: 0.7,
     pts: [[0, -0.09], [0.015, -0.01], [0, 0.07]],
@@ -156,12 +156,17 @@ export function createCavities(parent) {
     const cavity = buildCavity(def, hazard);
     parent.add(cavity.group);
     list.push(cavity);
-    if (def.id !== 'back') hits.push(cavity.hit);
+    if (def.id !== 'back' && def.id !== 'shoulder') hits.push(cavity.hit);
   }
 
-  const backMarker = buildBackMarker();
-  parent.add(backMarker.group);
-  hits.push(backMarker.hit);
+  const flipMarkers = [
+    buildFlipMarker('back', [0, 0.19, -0.07]),
+    buildFlipMarker('shoulder', [-0.4, 0.22, 0.58]),
+  ];
+  for (const marker of flipMarkers) {
+    parent.add(marker.group);
+    hits.push(marker.hit);
+  }
 
   const head = list.find((cavity) => cavity.id === 'head');
 
@@ -240,17 +245,18 @@ export function createCavities(parent) {
       cavity.trayMat.emissiveIntensity = cavity.carrying ? 1.15 : 0.18;
     }
 
-    const back = list.find((cavity) => cavity.id === 'back');
     const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(elapsed * 3));
-    const showMarker = !back.done;
-    backMarker.group.visible = showMarker;
-    backMarker.mat.emissiveIntensity = back.done ? 0 : 0.2 + pulse * 0.8;
+    for (const marker of flipMarkers) {
+      const cavity = list.find((item) => item.id === marker.id);
+      marker.group.visible = !cavity.done;
+      marker.mat.emissiveIntensity = cavity.done ? 0 : 0.2 + pulse * 0.8;
+    }
   }
 
   return {
     list,
     hits,
-    backMarker: backMarker.group,
+    flipMarkers,
     update,
     reset,
     rattleHead() { rattle = 0.4; },
@@ -605,9 +611,9 @@ function buildCavity(def, hazard) {
   };
 }
 
-function buildBackMarker() {
+function buildFlipMarker(id, position) {
   const group = new THREE.Group();
-  group.position.set(0, 0.13, -0.24);
+  group.position.set(position[0], position[1], position[2]);
   alignGroup(group, new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0));
   const mat = new THREE.MeshStandardMaterial({
     color: 0xf0c14a,
@@ -629,9 +635,9 @@ function buildBackMarker() {
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
   hit.position.z = 0.03;
-  hit.userData.cavityId = 'back';
+  hit.userData.cavityId = id;
   group.add(hit);
-  return { group, hit, mat };
+  return { id, group, hit, mat };
 }
 
 function paintRim(cavity, elapsed) {
