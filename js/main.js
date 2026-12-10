@@ -1,12 +1,27 @@
 import * as THREE from 'three';
 import { createScene } from './scene.js';
 import { createKieran } from './kieran.js';
-import { createCavities, probe, frameOf, toLocal } from './cavities.js';
+import {
+  createCavities,
+  probe,
+  frameOf,
+  toLocal,
+  traceCut,
+  traceStitch,
+  cancelCut,
+  finishCut,
+  finishExtract,
+  finishStitch,
+} from './cavities.js';
 import { createTweezers } from './tweezers.js';
 import { createAudio } from './audio.js';
 import { createUI, saveWin, formatClock, rankFor } from './ui.js';
 
-const ROUND_SECONDS = 180;
+const PAR_SECONDS = 150;
+const BLOOD_MAX = 100;
+const OPEN_DRIP = 3;
+const NICK_BLOOD = 5;
+const METAL_BLOOD = 20;
 const STAMP_TIME = 2.2;
 const FINALE_TIME = 2.5;
 
@@ -38,9 +53,9 @@ const confettiGeo = new THREE.BoxGeometry(0.028, 0.016, 0.01);
 const confettiColors = [0xe23d3d, 0xf2c014, 0x1f7a62, 0xf7f1e4, 0x4aa3ff, 0x9a4d5c];
 
 let state = 'title';
-let strikes = 3;
+let blood = 0;
 let score = 0;
-let timeLeft = ROUND_SECONDS;
+let timeUsed = 0;
 let running = false;
 let won = false;
 let headUnlocked = false;
@@ -56,6 +71,7 @@ let endKind = '';
 let flip = null;
 let warned = 0;
 let toolArmed = false;
+let phaseLatched = false;
 
 ui.onStart(startGame);
 ui.onAgain(playAgain);
@@ -84,9 +100,9 @@ function playAgain() {
 }
 
 function freshRound() {
-  strikes = 3;
+  blood = 0;
   score = 0;
-  timeLeft = ROUND_SECONDS;
+  timeUsed = 0;
   running = true;
   won = false;
   headUnlocked = false;
@@ -100,6 +116,7 @@ function freshRound() {
   endKind = '';
   flip = null;
   warned = 0;
+  phaseLatched = false;
   kieran.group.rotation.z = 0;
   kieran.group.position.y = 0.3;
   cavities.reset();
@@ -109,10 +126,10 @@ function freshRound() {
   parkTweezers();
   ui.hideStamp();
   ui.hideTooltip();
-  ui.setHearts(3);
+  ui.setBlood(0);
   ui.setCleared(0);
   ui.setScore(0);
-  ui.setTimer(ROUND_SECONDS);
+  ui.setTimer(0);
   ui.setZoomVisible(false);
   ui.setHintVisible(false);
   state = 'overview';
@@ -124,11 +141,11 @@ function frame(now) {
   elapsed += dt;
 
   if (running && !won && state !== 'chart' && state !== 'title' && state !== 'ending') {
-    timeLeft -= dt;
-    if (timeLeft <= 0) {
-      timeLeft = 0;
-      fail('time');
-    }
+    timeUsed += dt;
+    const openWounds = cavities.list.filter((cavity) => (
+      cavity.stage === 'open' || cavity.stage === 'extracted'
+    )).length;
+    if (openWounds > 0) addBlood(openWounds * OPEN_DRIP * dt, false);
   }
 
   updateFlip(dt);
@@ -139,12 +156,13 @@ function frame(now) {
 
   if (state === 'move' && !view.isMoving()) {
     state = 'operate';
+    syncPhase();
     ui.setZoomVisible(true);
     ui.setHintVisible(true);
     canvas.style.cursor = 'crosshair';
   }
 
-  if (state === 'operate') driveTweezers();
+  if (state === 'operate') driveTool();
   else warned = 0;
 
   const faceTarget = state === 'operate' ? gaze.copy(tweezers.group.position) : null;
@@ -160,8 +178,8 @@ function frame(now) {
 
   if (running) {
     const cleared = cavities.list.filter((cavity) => cavity.done).length;
-    ui.setTimer(timeLeft);
-    ui.setHearts(strikes);
+    ui.setTimer(timeUsed);
+    ui.setBlood(blood);
     ui.setCleared(cleared);
     ui.setScore(score);
   }
@@ -197,12 +215,15 @@ function onPointerDown(event) {
     return;
   }
 
-  if (state === 'operate') tryGrab();
+  if (state === 'operate' && active) {
+    if (active.stage === 'open') tryGrab();
+    else holding = true;
+  }
 }
 
 function onPointerUp() {
   pointerDown = false;
-  if (holding && state === 'operate') releaseHold();
+  if (holding) releaseHold();
 }
 
 function onKey(event) {
@@ -253,6 +274,7 @@ function zoomTo(cavity) {
 function zoomOut() {
   if (state !== 'operate' && state !== 'move') return;
   releaseHold();
+  if (active && active.stage === 'closed') cancelCut(active);
   ui.setZoomVisible(false);
   ui.setHintVisible(false);
   warned = 0;
@@ -303,7 +325,7 @@ function updateFlip(dt) {
 }
 
 function tryGrab() {
-  if (!active || active.done || active.locked || active.cooldown > 0 || active.returning) return;
+  if (!active || active.stage !== 'open' || active.cooldown > 0 || active.returning) return;
   aimTweezers();
   const local = toLocal(active, cursorHit, localHit);
   if (Math.hypot(local.x - active.pieceX, local.y - active.pieceY) > active.grabRadius) return;
@@ -321,21 +343,94 @@ function releaseHold() {
   }
   holding = false;
   tweezers.setPinched(false);
-  if (active && !active.done) {
+  if (active && active.carrying) {
     active.carrying = false;
     active.returning = true;
   }
 }
 
-function holdTweezersAtPocket() {
+function holdToolAt(x, y) {
   active.group.updateWorldMatrix(true, false);
   active.group.getWorldQuaternion(planeQuat);
   planeNormal.set(0, 0, 1).applyQuaternion(planeQuat);
-  pocketWorld.set(active.pocket.x, active.pocket.y, 0.05);
+  pocketWorld.set(x, y, 0.05);
   active.group.localToWorld(pocketWorld);
   tweezers.group.position.copy(pocketWorld).addScaledVector(planeNormal, 0.05);
   tweezers.group.quaternion.copy(planeQuat);
   gaze.copy(tweezers.group.position);
+}
+
+function holdTweezersAtPocket() {
+  holdToolAt(active.pocket.x, active.pocket.y);
+}
+
+function syncPhase() {
+  phaseLatched = pointerDown;
+  if (!active) {
+    tweezers.setTool('tweezers');
+    return;
+  }
+  if (active.stage === 'closed') {
+    tweezers.setTool('scalpel');
+    ui.setHint('Hold and follow the dashed line. Esc backs out.');
+  } else if (active.stage === 'extracted') {
+    tweezers.setTool('needle');
+    ui.setHint('Hold and follow the stitches. Esc backs out.');
+  } else {
+    tweezers.setTool('tweezers');
+    ui.setHint('Hold to grab. Ease it into the glowing tray. Esc backs out.');
+  }
+}
+
+function driveTool() {
+  if (!active) return;
+  if (active.stage === 'closed') driveCut();
+  else if (active.stage === 'extracted') driveStitch();
+  else driveTweezers();
+}
+
+function driveCut() {
+  if (!toolArmed) {
+    const start = active.guide[0];
+    holdToolAt(start.x, start.y);
+    warned = 0;
+    return;
+  }
+  if (!aimTweezers()) return;
+  if (phaseLatched) {
+    if (!pointerDown) phaseLatched = false;
+    return;
+  }
+  if (!pointerDown) return;
+  const local = toLocal(active, cursorHit, localHit);
+  const result = traceCut(active, local.x, local.y);
+  if (result.nick) onNick();
+  if (result.done) {
+    holding = false;
+    finishCut(active);
+    audio.snip();
+    syncPhase();
+  }
+}
+
+function driveStitch() {
+  const knot = active.knotPts[Math.min(active.stitchIndex, active.knotPts.length - 1)];
+  if (!toolArmed) {
+    holdToolAt(knot.x, knot.y);
+    warned = 0;
+    return;
+  }
+  if (!aimTweezers()) return;
+  if (phaseLatched) {
+    if (!pointerDown) phaseLatched = false;
+    return;
+  }
+  if (!pointerDown) return;
+  const local = toLocal(active, cursorHit, localHit);
+  const result = traceStitch(active, local.x, local.y);
+  if (result.advanced) audio.tick();
+  if (result.nick) onNick();
+  if (result.done) onStitched();
 }
 
 function aimTweezers() {
@@ -413,9 +508,17 @@ function sampleTip(side) {
   return probe(active, tipLocal.x, tipLocal.y, active.tipRadius);
 }
 
+function onNick() {
+  if (!active || active.cooldown > 0 || blood >= BLOOD_MAX) return;
+  active.cooldown = 0.4;
+  active.flash = 1;
+  audio.nick();
+  view.addShake(0.35);
+  addBlood(NICK_BLOOD, true);
+}
+
 function onBuzz(spark) {
-  if (!active || active.cooldown > 0 || strikes <= 0) return;
-  strikes -= 1;
+  if (!active || active.cooldown > 0 || blood >= BLOOD_MAX) return;
   active.cooldown = 1;
   active.flash = 1;
   active.sparkAt = spark || active.sparkAt;
@@ -429,18 +532,37 @@ function onBuzz(spark) {
   audio.buzz();
   kieran.triggerBuzz();
   view.addShake(1);
-  ui.flashHearts();
-  ui.setHearts(strikes);
-  if (strikes <= 0) fail('malpractice');
+  addBlood(METAL_BLOOD, true);
+}
+
+function addBlood(amount, flash) {
+  if (!running || blood >= BLOOD_MAX) return;
+  blood = Math.min(BLOOD_MAX, blood + amount);
+  ui.setBlood(blood);
+  if (flash) ui.flashBlood();
+  if (blood >= BLOOD_MAX) fail('blood');
 }
 
 function onExtract() {
-  if (!active || active.done) return;
+  if (!active || active.stage !== 'open') return;
   const cavity = active;
-  cavity.done = true;
   cavity.carrying = false;
   cavity.pieceX = cavity.mouth.x + cavity.tangent.x * 0.07;
   cavity.pieceY = cavity.mouth.y + cavity.tangent.y * 0.07;
+  holding = false;
+  tweezers.setPinched(false);
+  warned = 0;
+  cavity.warn = 0;
+  audio.setProximity(0);
+  finishExtract(cavity);
+  audio.snip();
+  syncPhase();
+}
+
+function onStitched() {
+  if (!active || active.stage === 'stitched') return;
+  const cavity = active;
+  finishStitch(cavity);
   holding = false;
   tweezers.setPinched(false);
   warned = 0;
@@ -516,7 +638,7 @@ function fail(kind) {
   tweezers.setPinched(false);
   warned = 0;
   audio.setProximity(0);
-  if (kind === 'time') audio.buzz();
+  audio.buzz();
   endKind = kind;
   endTimer = 0;
   state = 'ending';
@@ -529,7 +651,7 @@ function updateEnding(dt) {
   endTimer += dt;
   if (endTimer < 0.85) return;
   running = false;
-  showChart(endKind === 'time' ? timePayload() : malpracticePayload());
+  showChart(bleedPayload());
 }
 
 function showChart(payload) {
@@ -542,66 +664,44 @@ function showChart(payload) {
   ui.showChart(payload);
 }
 
-function clocks() {
-  const remaining = Math.ceil(Math.max(0, timeLeft));
-  return { remaining, used: ROUND_SECONDS - remaining };
-}
-
 function winPayload() {
-  const { remaining, used } = clocks();
-  const timeBonus = remaining * 100;
-  const steady = strikes * 2000;
-  const total = score + timeBonus + steady;
+  const timeBonus = Math.max(0, Math.round((PAR_SECONDS - timeUsed) * 100));
+  const vial = Math.round(Math.max(0, BLOOD_MAX - blood) * 50);
+  const total = score + timeBonus + vial;
   const rank = rankFor(total);
-  saveWin(total, used * 1000);
+  saveWin(total, timeUsed * 1000);
   ui.paintRecords();
   return {
     headline: 'PATIENT CURED!',
     sub: 'Official Diagnosis: It Was All In His Head.',
     rows: chartRows(),
     stats: [
-      ['Time used', formatClock(used)],
-      ['Time left', formatClock(remaining)],
-      ['Buzzes', String(3 - strikes)],
+      ['Time used', formatClock(timeUsed)],
+      ['Blood lost', String(Math.round(blood))],
       ['Base score', String(score)],
       ['Time bonus', String(timeBonus)],
-      ['Steady hands', String(steady)],
+      ['Vial bonus', String(vial)],
       ['Total', String(total)],
     ],
     rank: `${rank.grade}-Rank: ${rank.title}`,
   };
 }
 
-function malpracticePayload() {
+function bleedPayload() {
   return {
-    headline: 'MALPRACTICE!',
+    headline: 'BLED OUT!',
     sub: 'Kieran is heading straight to WebMD.',
     rows: chartRows(),
-    stats: lossStats(),
-    rank: 'Rank withheld. The buzzer had notes.',
+    stats: [
+      ['Time used', formatClock(timeUsed)],
+      ['Blood lost', String(Math.round(blood))],
+      ['Base score', String(score)],
+      ['Time bonus', '0'],
+      ['Vial bonus', '0'],
+      ['Total', String(score)],
+    ],
+    rank: 'Rank withheld. The chart ran red.',
   };
-}
-
-function timePayload() {
-  return {
-    headline: "TIME'S UP!",
-    sub: 'Kieran googled his symptoms himself.',
-    rows: chartRows(),
-    stats: lossStats(),
-    rank: 'Rank withheld. The waiting room won.',
-  };
-}
-
-function lossStats() {
-  const { used } = clocks();
-  return [
-    ['Time used', formatClock(used)],
-    ['Buzzes', String(3 - strikes)],
-    ['Base score', String(score)],
-    ['Time bonus', '0'],
-    ['Steady hands', '0'],
-    ['Total', String(score)],
-  ];
 }
 
 function chartRows() {
@@ -614,6 +714,7 @@ function chartRows() {
 }
 
 function parkTweezers() {
+  tweezers.setTool('tweezers');
   tweezers.group.position.set(1.18, 0.16, -0.2);
   tweezers.group.rotation.set(-Math.PI / 2, 0, 0.45);
   tweezers.setPinched(false);
@@ -632,7 +733,9 @@ function updateHover() {
   hoverPoint.project(view.camera);
   const x = (hoverPoint.x * 0.5 + 0.5) * window.innerWidth;
   const y = (-hoverPoint.y * 0.5 + 0.5) * window.innerHeight;
-  const label = cavity.locked ? 'Head — Locked' : cavity.name;
+  let label = cavity.name;
+  if (cavity.locked) label = 'Head — Locked';
+  else if (cavity.stage === 'open' || cavity.stage === 'extracted') label = `${cavity.name} — Open`;
   ui.showTooltip(label, x, y);
 }
 

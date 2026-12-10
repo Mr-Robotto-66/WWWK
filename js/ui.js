@@ -6,7 +6,9 @@ export function createUI() {
   const title = $('title');
   const hud = $('hud');
   const timer = $('timer');
-  const hearts = $('hearts');
+  const blood = $('blood');
+  const bloodFill = $('blood-fill');
+  const vignette = $('vignette');
   const cleared = $('cleared');
   const score = $('score');
   const mute = $('mute');
@@ -69,22 +71,26 @@ export function createUI() {
     },
     setTimer(seconds) {
       timer.textContent = formatClock(seconds);
-      timer.classList.toggle('danger', seconds <= 20);
     },
-    setHearts(n) {
-      hearts.replaceChildren();
-      for (let i = 0; i < 3; i += 1) {
-        const span = document.createElement('span');
-        span.textContent = '♥';
-        if (i >= n) span.className = 'lost';
-        hearts.appendChild(span);
-      }
+    setBlood(amount) {
+      const clamped = Math.max(0, Math.min(100, amount));
+      bloodFill.style.width = `${clamped}%`;
+      blood.classList.toggle('danger', clamped >= 70);
+      blood.setAttribute('aria-valuenow', String(Math.round(clamped)));
+      const t = clamped / 100;
+      const inner = 50 - t * 18;
+      const alpha = (0.18 + t * 0.5).toFixed(3);
+      const red = Math.round(32 + t * 90);
+      const green = Math.round(48 - t * 32);
+      const blue = Math.round(42 - t * 26);
+      vignette.style.background = `radial-gradient(ellipse at center, transparent ${inner}%, rgba(${red}, ${green}, ${blue}, ${alpha}) 100%)`;
     },
-    flashHearts() {
-      hearts.classList.remove('flash');
-      void hearts.offsetWidth;
-      hearts.classList.add('flash');
+    flashBlood() {
+      blood.classList.remove('flash');
+      void blood.offsetWidth;
+      blood.classList.add('flash');
     },
+    setHint(text) { hint.textContent = text; },
     setCleared(n) { cleared.textContent = `${n}/8`; },
     setScore(n) { score.textContent = String(n); },
     setMuted(muted) {
@@ -174,8 +180,8 @@ export function formatClock(seconds) {
 }
 
 export function rankFor(total) {
-  if (total >= 22000) return { grade: 'S', title: 'Chief of Psychosomatic Medicine' };
-  if (total >= 16000) return { grade: 'A', title: 'Board Certified' };
-  if (total >= 11000) return { grade: 'B', title: 'Shaky Intern' };
+  if (total >= 14000) return { grade: 'S', title: 'Chief of Psychosomatic Medicine' };
+  if (total >= 11000) return { grade: 'A', title: 'Board Certified' };
+  if (total >= 8000) return { grade: 'B', title: 'Shaky Intern' };
   return { grade: 'C', title: 'WebMD Graduate' };
 }

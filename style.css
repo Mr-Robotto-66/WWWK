@@ -120,23 +120,27 @@ button:focus-visible {
   line-height: 1;
 }
 
-#timer.danger {
-  color: var(--buzz);
-  animation: pulse 0.6s ease-in-out infinite;
+#blood {
+  width: 96px;
+  height: 16px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: #efe4d4;
+  border: 2px solid var(--maroon-deep);
+  overflow: hidden;
 }
 
-#hearts {
-  font-size: 22px;
-  letter-spacing: 2px;
-  line-height: 1;
-  color: var(--buzz);
+#blood-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(180deg, #ff8d8d, var(--buzz));
 }
 
-#hearts .lost {
-  color: #cbbfb2;
+#blood.danger #blood-fill {
+  animation: pulse 0.45s ease-in-out infinite;
 }
 
-#hearts.flash {
+#blood.flash {
   animation: shake 0.35s linear;
 }
 

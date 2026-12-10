@@ -15,11 +15,13 @@
     <header id="hud" hidden>
       <div class="stat">
         <span class="stat-label">Time</span>
-        <strong id="timer">3:00</strong>
+        <strong id="timer">0:00</strong>
       </div>
       <div class="stat">
-        <span class="stat-label">Strikes</span>
-        <div id="hearts" aria-label="Strikes remaining"></div>
+        <span class="stat-label">Blood</span>
+        <div id="blood" role="meter" aria-label="Blood loss" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="blood-fill"></div>
+        </div>
       </div>
       <div class="stat">
         <span class="stat-label">Cleared</span>
@@ -33,7 +35,7 @@
     </header>
 
     <button id="zoomout" type="button" hidden>Zoom Out</button>
-    <p id="hint" hidden>Hold to grab. Ease it into the glowing tray. Esc backs out.</p>
+    <p id="hint" hidden>Hold and follow the dashed line. Esc backs out.</p>
     <div id="tooltip" hidden></div>
 
     <section id="title" class="panel">
@@ -41,10 +43,10 @@
       <h1>What's Wrong<br />with Kieran?</h1>
       <p class="lede">Seven things are rattling around in there. The eighth one is the whole bit.</p>
       <ul class="rules">
-        <li>Click a glowing cavity, then hold the mouse to pinch with the tweezers.</li>
-        <li>Carry the piece into the glowing tray. Touch the metal and the buzzer fires.</li>
-        <li>Three buzzes, or a clock that hits zero, and this becomes malpractice.</li>
-        <li>The back rolls him over. The head stays locked until everything else is out.</li>
+        <li>Click a mark, then hold and follow the dashed line to cut.</li>
+        <li>Pull the piece into the tray with the tweezers. Touch the metal and it bleeds.</li>
+        <li>Stitch the wound shut. Leave it open and it keeps bleeding.</li>
+        <li>Fill the vial and the operation is over. The back rolls him over. The head stays locked until the rest are stitched.</li>
       </ul>
       <button id="start" type="button">Start Operation</button>
       <p id="records" class="records"></p>

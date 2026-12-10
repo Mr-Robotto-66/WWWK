@@ -287,6 +287,7 @@ function addBeard(head, material) {
 function addLogo(group, material) {
   const logo = new THREE.Group();
   logo.position.set(0, 0.175, 0.4);
+  logo.rotation.y = Math.PI;
   const bar = (w, h, d, x, y, z) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);

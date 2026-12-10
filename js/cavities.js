@@ -171,6 +171,12 @@ export function createCavities(parent) {
     unlockT = 0;
     for (const cavity of list) {
       cavity.done = false;
+      cavity.stage = 'closed';
+      cavity.cutDist = 0;
+      cavity.stitchIndex = 0;
+      cavity.stitchDist = 0;
+      cavity.knotArmed = true;
+      cavity.openAmt = 0;
       cavity.stowed = false;
       cavity.returning = false;
       cavity.cooldown = 0;
@@ -180,10 +186,10 @@ export function createCavities(parent) {
       cavity.locked = cavity.id === 'head';
       cavity.pieceX = cavity.pocket.x;
       cavity.pieceY = cavity.pocket.y;
-      cavity.piece.visible = true;
+      cavity.piece.visible = false;
       if (cavity.lock) {
         cavity.lock.visible = true;
-        cavity.lock.position.set(cavity.pocket.x, cavity.pocket.y, 0.06);
+        cavity.lock.position.set(cavity.pocket.x, cavity.pocket.y, 0.078);
         cavity.lock.rotation.set(0, 0, 0);
       }
       if (cavity.tape) {
@@ -202,7 +208,7 @@ export function createCavities(parent) {
     if (unlocking && head.locked) {
       unlockT += dt;
       const u = Math.min(1, unlockT / 0.9);
-      head.lock.position.set(head.pocket.x + u * 0.22, head.pocket.y + u * 0.08, 0.06 + u * 0.4);
+      head.lock.position.set(head.pocket.x + u * 0.22, head.pocket.y + u * 0.08, 0.078 + u * 0.4);
       head.lock.rotation.z = u * 2.4;
       head.tape.scale.x = Math.max(0.001, 1 - u);
       if (u >= 1) {
@@ -226,7 +232,7 @@ export function createCavities(parent) {
         }
       }
       cavity.piece.position.set(cavity.pieceX, cavity.pieceY, 0.05);
-      cavity.piece.visible = !cavity.stowed;
+      presentCavity(cavity, dt, elapsed);
       paintRim(cavity, elapsed);
       paintSparks(cavity, elapsed);
       cavity.trayMat.emissiveIntensity = cavity.carrying ? 1.15 : 0.18;
@@ -309,6 +315,90 @@ export function toLocal(cavity, world, target) {
   return target;
 }
 
+const CUT_BAND = 0.03;
+const CUT_REACH = 0.06;
+const NICK_BAND = 0.05;
+
+export function traceCut(cavity, x, y) {
+  if (cavity.stage !== 'closed') return { nick: false, done: false };
+  const meas = cavity.guideMeas;
+  const lead = pointAlong(meas, cavity.cutDist);
+  const fromLead = Math.hypot(x - lead.x, y - lead.y);
+  const sample = sampleGuide(meas, x, y);
+  if (
+    sample.dist <= CUT_BAND
+    && sample.along >= cavity.cutDist - 0.012
+    && sample.along <= cavity.cutDist + CUT_REACH
+  ) {
+    cavity.cutDist = Math.max(cavity.cutDist, sample.along);
+  }
+  if (
+    sample.dist <= CUT_BAND
+    && sample.along >= meas.length - 0.014
+    && cavity.cutDist >= meas.length - 0.05
+  ) {
+    cavity.cutDist = meas.length;
+  }
+  const done = cavity.cutDist >= meas.length - 0.004;
+  if (done) cavity.cutDist = meas.length;
+  return { nick: !done && fromLead > NICK_BAND, done };
+}
+
+export function traceStitch(cavity, x, y) {
+  if (cavity.stage !== 'extracted') return { nick: false, done: cavity.stage === 'stitched', advanced: false };
+  const meas = cavity.guideMeas;
+  const lead = pointAlong(meas, cavity.stitchDist);
+  const fromLead = Math.hypot(x - lead.x, y - lead.y);
+  const sample = sampleGuide(meas, x, y);
+  if (
+    sample.dist <= CUT_BAND
+    && sample.along >= cavity.stitchDist - 0.012
+    && sample.along <= cavity.stitchDist + CUT_REACH
+  ) {
+    cavity.stitchDist = Math.max(cavity.stitchDist, sample.along);
+  }
+  if (
+    sample.dist <= CUT_BAND
+    && sample.along >= meas.length - 0.014
+    && cavity.stitchDist >= meas.length - 0.05
+  ) {
+    cavity.stitchDist = meas.length;
+  }
+  const before = cavity.stitchIndex;
+  while (cavity.stitchIndex < cavity.knotPts.length && cavity.stitchDist + 0.004 >= knotDistance(cavity, cavity.stitchIndex)) {
+    cavity.stitchIndex += 1;
+  }
+  const done = cavity.stitchDist >= meas.length - 0.004;
+  if (done) {
+    cavity.stitchDist = meas.length;
+    cavity.stitchIndex = cavity.knotPts.length;
+  }
+  return { nick: !done && fromLead > NICK_BAND, done, advanced: cavity.stitchIndex > before };
+}
+
+export function cancelCut(cavity) {
+  if (!cavity || cavity.stage !== 'closed') return;
+  cavity.cutDist = 0;
+}
+
+export function finishCut(cavity) {
+  cavity.stage = 'open';
+  cavity.cutDist = cavity.guideMeas.length;
+}
+
+export function finishExtract(cavity) {
+  cavity.stage = 'extracted';
+  cavity.stitchIndex = 0;
+  cavity.stitchDist = 0;
+  cavity.knotArmed = true;
+}
+
+export function finishStitch(cavity) {
+  cavity.stage = 'stitched';
+  cavity.done = true;
+  cavity.stitchIndex = cavity.knotPts.length;
+}
+
 function buildCavity(def, hazard) {
   const path = buildPath(
     def.pts.map(([x, y]) => ({ x, y })),
@@ -336,9 +426,79 @@ function buildCavity(def, hazard) {
     new THREE.MeshStandardMaterial({ color: 0x140e10, roughness: 1, side: THREE.DoubleSide })
   );
   recess.position.z = 0.012;
+  recess.visible = false;
   group.add(recess);
 
-  for (const [a, b] of path.walls) addRim(group, a, b, rimMat);
+  const rims = [];
+  for (const [a, b] of path.walls) {
+    const rim = addRim(group, a, b, rimMat);
+    if (rim) {
+      rim.visible = false;
+      rims.push(rim);
+    }
+  }
+
+  const guideMeas = measureGuide(path.points);
+  const coverMat = new THREE.MeshStandardMaterial({
+    color: 0xe7c2a4,
+    roughness: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const leftCover = makeHalfCover(path.points, path.left, coverMat);
+  const rightCover = makeHalfCover(path.points, path.right, coverMat);
+  group.add(leftCover, rightCover);
+
+  const markMat = new THREE.MeshStandardMaterial({
+    color: 0xff5a6a,
+    emissive: 0xff5a6a,
+    emissiveIntensity: 0.45,
+    roughness: 0.4,
+  });
+  const slitMat = new THREE.MeshStandardMaterial({ color: 0x3a1218, roughness: 0.9 });
+  const markDashes = layDashes(guideMeas, 0.02, 0.008, 0.006, 0.05, markMat, group);
+  const slitBits = layDashes(guideMeas, 0.016, 0.012, 0.008, 0.042, slitMat, group);
+  for (const bit of slitBits) bit.visible = false;
+
+  const threadMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.5 });
+  const thread = new THREE.Group();
+  laySpans(guideMeas, 0.005, 0.004, 0.052, threadMat, thread);
+  const knotPts = [];
+  for (let i = 0; i < 5; i += 1) knotPts.push(pointAlong(guideMeas, guideMeas.length * (i / 4)));
+  for (const knot of knotPts) {
+    const tick = segmentMesh(
+      { x: knot.x - path.side.x * 0.016, y: knot.y - path.side.y * 0.016 },
+      { x: knot.x + path.side.x * 0.016, y: knot.y + path.side.y * 0.016 },
+      0.004,
+      0.004,
+      0.056,
+      threadMat
+    );
+    if (tick) thread.add(tick);
+  }
+  thread.visible = false;
+  group.add(thread);
+
+  const knotGroup = new THREE.Group();
+  const knotMeshes = knotPts.map((knot) => {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.011, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0xfff6ea, emissive: 0x000000, roughness: 0.4 })
+    );
+    mesh.position.set(knot.x, knot.y, 0.058);
+    knotGroup.add(mesh);
+    return mesh;
+  });
+  knotGroup.visible = false;
+  group.add(knotGroup);
+
+  const mid = pointAlong(guideMeas, guideMeas.length * 0.45);
+  const well = new THREE.Mesh(
+    new THREE.CircleGeometry(0.05, 18),
+    new THREE.MeshBasicMaterial({ color: 0xe23d3d, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  well.position.set(mid.x, mid.y, 0.034);
+  well.visible = false;
+  group.add(well);
 
   const trayMat = new THREE.MeshStandardMaterial({
     color: 0xb7fff0,
@@ -357,11 +517,13 @@ function buildCavity(def, hazard) {
     0.02
   );
   tray.rotation.z = Math.atan2(path.tangent.y, path.tangent.x) - Math.PI / 2;
+  tray.visible = false;
   group.add(tray);
 
   const piece = makePiece(def.piece);
   piece.scale.setScalar(Math.min(1, (def.pieceRadius / 0.026) * 1.05));
   piece.position.set(path.pocket.x, path.pocket.y, 0.05);
+  piece.visible = false;
   group.add(piece);
 
   const hit = new THREE.Mesh(
@@ -385,10 +547,10 @@ function buildCavity(def, hazard) {
   let tape = null;
   if (def.locked) {
     lock = makeLock();
-    lock.position.set(path.pocket.x, path.pocket.y, 0.06);
+    lock.position.set(path.pocket.x, path.pocket.y, 0.078);
     group.add(lock);
     tape = makeTape(hazard);
-    tape.position.z = 0.035;
+    tape.position.z = 0.064;
     group.add(tape);
   }
 
@@ -416,12 +578,32 @@ function buildCavity(def, hazard) {
     trayHalf: def.trayHalf,
     rimMat,
     trayMat,
+    tray,
+    recess,
+    rims,
+    leftCover,
+    rightCover,
+    markMat,
+    markDashes,
+    slitBits,
+    thread,
+    knotGroup,
+    knotMeshes,
+    knotPts,
+    well,
+    guideMeas,
     hit,
     sparks,
     sparkAt: null,
     lock,
     tape,
     done: false,
+    stage: 'closed',
+    cutDist: 0,
+    stitchIndex: 0,
+    stitchDist: 0,
+    knotArmed: true,
+    openAmt: 0,
     stowed: false,
     returning: false,
     cooldown: 0,
@@ -484,6 +666,56 @@ function paintRim(cavity, elapsed) {
   cavity.rimMat.emissiveIntensity = 0.12 + pulse * 0.5;
 }
 
+function presentCavity(cavity, dt, elapsed) {
+  const open = cavity.stage === 'open' || cavity.stage === 'extracted';
+  const goal = open ? 1 : 0;
+  cavity.openAmt += (goal - cavity.openAmt) * Math.min(1, dt * 8);
+  const slide = cavity.openAmt * 0.07;
+  cavity.leftCover.position.set(cavity.side.x * slide, cavity.side.y * slide, 0.03);
+  cavity.rightCover.position.set(-cavity.side.x * slide, -cavity.side.y * slide, 0.03);
+
+  cavity.recess.visible = open;
+  for (const rim of cavity.rims) rim.visible = open;
+  cavity.tray.visible = open;
+  cavity.piece.visible = open && !cavity.stowed;
+
+  for (const dash of cavity.markDashes) {
+    dash.visible = cavity.stage === 'closed' && dash.userData.along >= cavity.cutDist - 0.001;
+  }
+  for (const bit of cavity.slitBits) {
+    bit.visible = cavity.stage === 'closed' && cavity.cutDist > 0.002 && bit.userData.along <= cavity.cutDist;
+  }
+
+  if (cavity.flash > 0 && cavity.stage === 'closed') {
+    cavity.markMat.emissive.setHex(0xff2a1a);
+    cavity.markMat.emissiveIntensity = 1.4 * cavity.flash;
+  } else {
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3 + cavity.phase);
+    cavity.markMat.emissive.setHex(cavity.locked ? 0x8a5a62 : 0xff5a6a);
+    cavity.markMat.emissiveIntensity = cavity.locked ? 0.08 : 0.25 + pulse * 0.9;
+  }
+
+  cavity.well.visible = open;
+  if (open) {
+    const beat = 0.85 + 0.15 * Math.sin(elapsed * 6 + cavity.phase);
+    cavity.well.scale.setScalar(beat * (cavity.flash > 0 ? 1.35 : 1));
+  }
+
+  cavity.knotGroup.visible = cavity.stage === 'extracted';
+  if (cavity.stage === 'extracted') {
+    cavity.knotMeshes.forEach((mesh, i) => {
+      const current = i === cavity.stitchIndex;
+      const tied = i < cavity.stitchIndex;
+      mesh.material.color.setHex(tied ? 0xf4efe4 : 0xfff6ea);
+      mesh.material.emissive.setHex(current ? 0xffe1a8 : 0x000000);
+      mesh.material.emissiveIntensity = current ? 0.7 + 0.3 * Math.sin(elapsed * 8) : 0;
+      mesh.scale.setScalar(current ? 1.35 : 1);
+    });
+  }
+
+  cavity.thread.visible = cavity.stage === 'stitched';
+}
+
 function paintSparks(cavity, elapsed) {
   const hot = cavity.warn > 0.62 && !cavity.done;
   for (let i = 0; i < cavity.sparks.length; i += 1) {
@@ -509,6 +741,7 @@ function addRim(group, a, b, material) {
   mesh.rotation.z = Math.atan2(dy, dx);
   mesh.castShadow = true;
   group.add(mesh);
+  return mesh;
 }
 
 function alignGroup(group, normal, exitHint) {
@@ -571,6 +804,9 @@ function buildPath(points, widths) {
     tangent: { x: tx, y: ty },
     side: { x: -ty, y: tx },
     pocket,
+    left,
+    right,
+    points,
   };
 }
 
@@ -584,6 +820,93 @@ function pointInPoly(x, y, poly) {
     if (intersect) inside = !inside;
   }
   return inside;
+}
+
+function knotDistance(cavity, index) {
+  if (index <= 0) return Math.min(0.01, cavity.guideMeas.length * 0.2);
+  const last = cavity.knotPts.length - 1;
+  return cavity.guideMeas.length * (index / last);
+}
+
+function measureGuide(points) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    cum.push(cum[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  return { points, cum, length: cum[cum.length - 1] || 0.0001 };
+}
+
+function pointAlong(meas, dist) {
+  const d = Math.max(0, Math.min(meas.length, dist));
+  for (let i = 1; i < meas.cum.length; i += 1) {
+    if (meas.cum[i] >= d - 1e-6) {
+      const span = meas.cum[i] - meas.cum[i - 1];
+      const u = span > 0 ? (d - meas.cum[i - 1]) / span : 0;
+      const a = meas.points[i - 1];
+      const b = meas.points[i];
+      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+    }
+  }
+  const last = meas.points[meas.points.length - 1];
+  return { x: last.x, y: last.y };
+}
+
+function sampleGuide(meas, x, y) {
+  let best = Infinity;
+  let along = 0;
+  for (let i = 1; i < meas.points.length; i += 1) {
+    const a = meas.points[i - 1];
+    const b = meas.points[i];
+    const closest = closestOnSegment(x, y, a, b);
+    const dist = Math.hypot(closest.x - x, closest.y - y);
+    if (dist < best) {
+      best = dist;
+      const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      const t = seg > 0 ? Math.hypot(closest.x - a.x, closest.y - a.y) / seg : 0;
+      along = meas.cum[i - 1] + t * (meas.cum[i] - meas.cum[i - 1]);
+    }
+  }
+  return { dist: best, along };
+}
+
+function makeHalfCover(center, edge, material) {
+  const pts = center.concat(edge.slice().reverse());
+  const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y)));
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), material);
+  mesh.position.z = 0.03;
+  return mesh;
+}
+
+function layDashes(meas, spacing, width, depth, z, material, parent) {
+  const meshes = [];
+  for (let d = 0; d < meas.length - 0.004; d += spacing) {
+    const a = pointAlong(meas, d);
+    const b = pointAlong(meas, Math.min(meas.length, d + spacing * 0.55));
+    const mesh = segmentMesh(a, b, width, depth, z, material);
+    if (!mesh) continue;
+    mesh.userData.along = d + spacing * 0.25;
+    parent.add(mesh);
+    meshes.push(mesh);
+  }
+  return meshes;
+}
+
+function laySpans(meas, width, depth, z, material, parent) {
+  for (let i = 1; i < meas.points.length; i += 1) {
+    const mesh = segmentMesh(meas.points[i - 1], meas.points[i], width, depth, z, material);
+    if (mesh) parent.add(mesh);
+  }
+}
+
+function segmentMesh(a, b, width, depth, z, material) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 0.0001) return null;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, width, depth), material);
+  mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, z);
+  mesh.rotation.z = Math.atan2(dy, dx);
+  return mesh;
 }
 
 function closestOnSegment(px, py, a, b) {

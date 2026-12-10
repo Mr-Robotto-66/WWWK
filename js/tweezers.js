@@ -35,6 +35,12 @@ export function createTweezers() {
   bridge.position.set(0, -SHAFT, 0);
   rig.add(bridge);
 
+  const scalpel = makeScalpel(metal);
+  const needle = makeNeedle(metal);
+  scalpel.visible = false;
+  needle.visible = false;
+  group.add(scalpel, needle);
+
   let open = 0.14;
   let goal = 0.14;
   const tipA = new THREE.Vector3();
@@ -73,6 +79,11 @@ export function createTweezers() {
       tipWorld('r', tipB);
       return target.copy(tipA).add(tipB).multiplyScalar(0.5);
     },
+    setTool(next) {
+      rig.visible = next === 'tweezers';
+      scalpel.visible = next === 'scalpel';
+      needle.visible = next === 'needle';
+    },
   };
 }
 
@@ -93,4 +104,37 @@ function makeProng(material) {
   prong.add(mark);
   prong.userData.tip = mark;
   return prong;
+}
+
+function makeScalpel(metal) {
+  const tool = new THREE.Group();
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.45 });
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.16, 6), handleMat);
+  handle.position.y = -0.11;
+  handle.castShadow = true;
+  tool.add(handle);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.07, 0.018), metal);
+  blade.position.set(0, -0.02, 0);
+  blade.castShadow = true;
+  tool.add(blade);
+  return tool;
+}
+
+function makeNeedle(metal) {
+  const tool = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.16, 5), metal);
+  shaft.position.y = -0.07;
+  shaft.castShadow = true;
+  tool.add(shaft);
+  const eye = new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.0025, 5, 8), metal);
+  eye.position.y = -0.15;
+  tool.add(eye);
+  const thread = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0022, 0.0022, 0.09, 4),
+    new THREE.MeshStandardMaterial({ color: 0xc43b4a, roughness: 0.55 })
+  );
+  thread.position.set(0.012, -0.1, 0);
+  thread.rotation.z = 0.5;
+  tool.add(thread);
+  return tool;
 }

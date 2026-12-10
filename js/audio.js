@@ -76,6 +76,20 @@ export function createAudio() {
       tone(86, 'square', 0.22, 0.01, 0.16, 0.26);
       tone(190, 'sawtooth', 0.08, 0.01, 0.1, 0.2);
     },
+    nick() {
+      if (!ensure()) return;
+      tone(210, 'sine', 0.12, 0.005, 0.02, 0.07);
+      tone(130, 'triangle', 0.08, 0.005, 0.03, 0.09);
+    },
+    snip() {
+      if (!ensure()) return;
+      tone(1460, 'triangle', 0.07, 0.004, 0.015, 0.05);
+      tone(880, 'sine', 0.05, 0.004, 0.02, 0.06);
+    },
+    tick() {
+      if (!ensure()) return;
+      tone(720, 'triangle', 0.05, 0.004, 0.01, 0.03);
+    },
     grab() {
       if (!ensure()) return;
       tone(1800, 'square', 0.08, 0.005, 0.01, 0.04);
