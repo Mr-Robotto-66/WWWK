@@ -1,8 +1,21 @@
 import * as THREE from 'three';
-
-const TIP_RADIUS = 0.01;
-const WARN_PAD = 0.02;
-const GRAB_RADIUS = 0.07;
+import {
+  TIP_RADIUS,
+  WARN_PAD,
+  GRAB_RADIUS,
+  TOOL_PLANE_Z,
+  CUT_REACH,
+  NICK_BAND,
+  STITCH_HIT_RADIUS,
+  getDifficulty,
+} from './config.js';
+import {
+  initTwistState,
+  resetTwistState,
+  buildGateVisual,
+  updateTwistEnvironment,
+  extraWallSegments,
+} from './twists.js';
 
 const DEFS = [
   {
@@ -10,6 +23,7 @@ const DEFS = [
     name: 'Ear',
     ailment: 'Selective Hearing',
     diagnosis: 'Hears what he wants to hear.',
+    surface: 'skin',
     points: 400,
     piece: 'earplug',
     pieceRadius: 0.02,
@@ -18,6 +32,7 @@ const DEFS = [
     exit: [1, 0, 0],
     camDist: 0.58,
     pts: [[0, -0.07], [0, 0], [0, 0.07]],
+    altPts: [[0, -0.07], [0.015, 0], [0, 0.07]],
     widths: [0.055, 0.048, 0.04],
     trayHalf: 0.055,
     trayDepth: 0.06,
@@ -27,6 +42,7 @@ const DEFS = [
     name: 'Tongue',
     ailment: 'Tongue-Tied',
     diagnosis: 'Talks too much about his symptoms.',
+    surface: 'skin',
     points: 500,
     piece: 'bow',
     pieceRadius: 0.02,
@@ -35,6 +51,7 @@ const DEFS = [
     exit: [1, 0, 0],
     camDist: 0.56,
     pts: [[0, -0.065], [0, 0.005], [0, 0.07]],
+    altPts: [[0, -0.065], [-0.014, 0.005], [0, 0.07]],
     widths: [0.05, 0.046, 0.038],
     trayHalf: 0.05,
     trayDepth: 0.055,
@@ -44,6 +61,7 @@ const DEFS = [
     name: 'Shoulder',
     ailment: 'Chip on the Shoulder',
     diagnosis: 'Mildly dramatic.',
+    surface: 'hoodie',
     points: 600,
     piece: 'chip',
     pieceRadius: 0.026,
@@ -52,6 +70,7 @@ const DEFS = [
     exit: [-1, 0, 0],
     camDist: 0.7,
     pts: [[0, -0.09], [0.015, -0.01], [0, 0.07]],
+    altPts: [[0, -0.09], [-0.02, 0.005], [0, 0.07]],
     widths: [0.07, 0.055, 0.042],
     trayHalf: 0.06,
     trayDepth: 0.07,
@@ -61,6 +80,7 @@ const DEFS = [
     name: 'Back',
     ailment: 'Kinked Spring',
     diagnosis: 'Slept on it weird.',
+    surface: 'hoodie',
     points: 800,
     piece: 'spring',
     pieceRadius: 0.022,
@@ -69,6 +89,7 @@ const DEFS = [
     exit: [1, 0, 0],
     camDist: 0.72,
     pts: [[0.03, -0.09], [0.035, 0], [-0.03, 0.07], [0.01, 0.13]],
+    altPts: [[-0.025, -0.09], [0.03, -0.015], [-0.025, 0.065], [0.015, 0.13]],
     widths: [0.064, 0.056, 0.05, 0.048],
     trayHalf: 0.06,
     trayDepth: 0.07,
@@ -78,6 +99,7 @@ const DEFS = [
     name: 'Stomach',
     ailment: 'Drama Butterflies',
     diagnosis: 'Just hungry.',
+    surface: 'hoodie',
     points: 700,
     piece: 'butterfly',
     pieceRadius: 0.026,
@@ -86,6 +108,7 @@ const DEFS = [
     exit: [1, 0, 0],
     camDist: 0.72,
     pts: [[0, -0.09], [0, 0], [0, 0.08]],
+    altPts: [[-0.018, -0.09], [0.022, -0.005], [0, 0.08]],
     widths: [0.075, 0.062, 0.048],
     trayHalf: 0.065,
     trayDepth: 0.07,
@@ -95,6 +118,7 @@ const DEFS = [
     name: 'Knee',
     ailment: 'Creaky Hinge',
     diagnosis: 'Just needs WD-40.',
+    surface: 'pants',
     points: 900,
     piece: 'gear',
     pieceRadius: 0.022,
@@ -103,6 +127,7 @@ const DEFS = [
     exit: [1, 0, 0],
     camDist: 0.62,
     pts: [[-0.08, 0], [-0.03, 0], [0.01, 0.02], [0.03, 0.06], [0.03, 0.12]],
+    altPts: [[-0.075, -0.01], [-0.022, 0.01], [0.015, 0.025], [0.028, 0.068], [0.03, 0.12]],
     widths: [0.058, 0.052, 0.05, 0.048, 0.046],
     trayHalf: 0.055,
     trayDepth: 0.06,
@@ -112,6 +137,7 @@ const DEFS = [
     name: 'Foot',
     ailment: 'Phantom Stub',
     diagnosis: "Didn't even hit the furniture.",
+    surface: 'pants',
     points: 1000,
     piece: 'brick',
     pieceRadius: 0.02,
@@ -120,6 +146,7 @@ const DEFS = [
     exit: [0, 0, -1],
     camDist: 0.58,
     pts: [[0, -0.12], [0, 0], [0, 0.09]],
+    altPts: [[-0.014, -0.12], [0.016, -0.01], [0, 0.09]],
     widths: [0.05, 0.044, 0.042],
     trayHalf: 0.05,
     trayDepth: 0.055,
@@ -129,6 +156,7 @@ const DEFS = [
     name: 'Head',
     ailment: 'The Real Problem',
     diagnosis: 'It was all in his head.',
+    surface: 'skin',
     points: 1500,
     piece: 'thought',
     pieceRadius: 0.018,
@@ -137,6 +165,7 @@ const DEFS = [
     exit: [0, 0, 1],
     camDist: 0.52,
     pts: [[0.028, -0.09], [0.03, -0.02], [-0.02, 0.035], [0.02, 0.09]],
+    altPts: [[-0.026, -0.09], [-0.028, -0.02], [0.022, 0.035], [-0.018, 0.09]],
     widths: [0.05, 0.044, 0.04, 0.04],
     trayHalf: 0.048,
     trayDepth: 0.05,
@@ -160,7 +189,7 @@ export function createCavities(parent) {
   }
 
   const flipMarkers = [
-    buildFlipMarker('back', [0, 0.19, -0.07]),
+    buildFlipMarker('back', [-0.22, 0.2, -0.04]),
     buildFlipMarker('shoulder', [-0.4, 0.22, 0.58]),
   ];
   for (const marker of flipMarkers) {
@@ -170,11 +199,16 @@ export function createCavities(parent) {
 
   const head = list.find((cavity) => cavity.id === 'head');
 
-  function reset() {
+  function reset(diffConfig = getDifficulty()) {
     rattle = 0;
     unlocking = false;
     unlockT = 0;
+    const scale = diffConfig.channelScale || 1;
     for (const cavity of list) {
+      const useAlt = cavity.def.altPts && Math.random() < 0.5;
+      const mirror = cavity.id !== 'knee' && Math.random() < 0.5;
+      rebuildCavityGeometry(cavity, scale, mirror, useAlt ? cavity.def.altPts : null);
+      resetTwistState(cavity);
       cavity.done = false;
       cavity.stage = 'closed';
       cavity.cutDist = 0;
@@ -189,10 +223,17 @@ export function createCavities(parent) {
       cavity.cooldown = 0;
       cavity.warn = 0;
       cavity.flash = 0;
+      cavity.startPulse = 0;
       cavity.carrying = false;
       cavity.locked = cavity.id === 'head';
+      cavity.partHits = 0;
+      cavity.partNicks = 0;
+      cavity.partTime = 0;
+      cavity.stars = 0;
       cavity.pieceX = cavity.pocket.x;
       cavity.pieceY = cavity.pocket.y;
+      cavity.prevPieceX = cavity.pocket.x;
+      cavity.prevPieceY = cavity.pocket.y;
       cavity.piece.visible = false;
       if (cavity.lock) {
         cavity.lock.visible = true;
@@ -206,7 +247,7 @@ export function createCavities(parent) {
     }
   }
 
-  function update(dt, elapsed) {
+  function update(dt, elapsed, twistStrength = 1, twistCallbacks = {}) {
     if (rattle > 0 && head.lock) {
       rattle = Math.max(0, rattle - dt);
       head.lock.rotation.z = rattle > 0 ? Math.sin((0.4 - rattle) * 55) * 0.28 : 0;
@@ -229,6 +270,8 @@ export function createCavities(parent) {
     for (const cavity of list) {
       cavity.cooldown = Math.max(0, cavity.cooldown - dt);
       cavity.flash = Math.max(0, cavity.flash - dt * 1.6);
+      cavity.startPulse = Math.max(0, (cavity.startPulse || 0) - dt * 2.5);
+      updateTwistEnvironment(cavity, dt, elapsed, twistStrength, twistCallbacks);
       if (cavity.returning && !cavity.carrying) {
         cavity.pieceX += (cavity.pocket.x - cavity.pieceX) * Math.min(1, dt * 8);
         cavity.pieceY += (cavity.pocket.y - cavity.pieceY) * Math.min(1, dt * 8);
@@ -237,12 +280,14 @@ export function createCavities(parent) {
           cavity.pieceY = cavity.pocket.y;
           cavity.returning = false;
         }
+        cavity.prevPieceX = cavity.pieceX;
+        cavity.prevPieceY = cavity.pieceY;
       }
-      cavity.piece.position.set(cavity.pieceX, cavity.pieceY, 0.05);
+      cavity.piece.position.set(cavity.pieceX, cavity.pieceY, TOOL_PLANE_Z);
       presentCavity(cavity, dt, elapsed);
       paintRim(cavity, elapsed);
       paintSparks(cavity, elapsed);
-      cavity.trayMat.emissiveIntensity = cavity.carrying ? 1.15 : 0.18;
+      cavity.trayMat.emissiveIntensity = cavity.carrying ? 0.85 : 0.26;
     }
 
     const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(elapsed * 3));
@@ -269,10 +314,21 @@ export function createCavities(parent) {
   };
 }
 
+function inMouthCorridor(cavity, x, y, radius) {
+  const dx = x - cavity.mouth.x;
+  const dy = y - cavity.mouth.y;
+  const past = dx * cavity.tangent.x + dy * cavity.tangent.y;
+  const lat = dx * cavity.side.x + dy * cavity.side.y;
+  const inTray = past > 0.012 && past < cavity.trayDepth + 0.06 && Math.abs(lat) < cavity.trayHalf;
+  const inApproach = past >= -0.012 && past <= 0.016 && Math.abs(lat) < Math.max(0.01, cavity.trayHalf - radius * 0.35);
+  return { inTray, inApproach };
+}
+
 export function probe(cavity, x, y, radius) {
   let minWall = Infinity;
   let spark = null;
-  for (const [a, b] of cavity.walls) {
+  const allWalls = cavity.walls.concat(extraWallSegments(cavity));
+  for (const [a, b] of allWalls) {
     const closest = closestOnSegment(x, y, a, b);
     const dist = Math.hypot(closest.x - x, closest.y - y);
     if (dist < minWall) {
@@ -287,19 +343,43 @@ export function probe(cavity, x, y, radius) {
 
   if (minWall < radius) return { hit: true, tray: false, warn: 1, spark };
 
-  const dx = x - cavity.mouth.x;
-  const dy = y - cavity.mouth.y;
-  const past = dx * cavity.tangent.x + dy * cavity.tangent.y;
-  const lat = dx * cavity.side.x + dy * cavity.side.y;
-  if (past > 0.012 && Math.abs(lat) < cavity.trayHalf) {
-    return { hit: false, tray: true, warn: 0, spark };
-  }
-
-  if (pointInPoly(x, y, cavity.safe)) {
+  const mouth = inMouthCorridor(cavity, x, y, radius);
+  if (mouth.inTray) return { hit: false, tray: true, warn: 0, spark };
+  if (mouth.inApproach || pointInPoly(x, y, cavity.safe)) {
     return { hit: false, tray: false, warn, spark };
   }
 
-  return { hit: false, tray: false, warn: 0, away: true, spark };
+  return { hit: true, tray: false, warn: 1, outside: true, spark };
+}
+
+export function probeSwept(cavity, x0, y0, x1, y1, radius) {
+  const p0 = { x: x0, y: y0 };
+  const p1 = { x: x1, y: y1 };
+  let minWall = Infinity;
+  let hitSpark = null;
+  const allWalls = cavity.walls.concat(extraWallSegments(cavity));
+  for (const [a, b] of allWalls) {
+    const res = segmentToSegmentDist(p0, p1, a, b);
+    if (res.dist < minWall) {
+      minWall = res.dist;
+      hitSpark = res.onB;
+    }
+  }
+  if (minWall < radius) {
+    return { hit: true, tray: false, warn: 1, spark: hitSpark };
+  }
+
+  const moveLen = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.max(1, Math.ceil(moveLen / 0.015));
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const sx = x0 + (x1 - x0) * t;
+    const sy = y0 + (y1 - y0) * t;
+    const res = probe(cavity, sx, sy, radius);
+    if (res.hit || res.tray) return res;
+  }
+
+  return probe(cavity, x1, y1, radius);
 }
 
 export function frameOf(cavity) {
@@ -310,10 +390,12 @@ export function frameOf(cavity) {
   cavity.group.getWorldQuaternion(quat);
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
   const tangent = new THREE.Vector3(0, 1, 0).applyQuaternion(quat);
-  const look = pos.clone().addScaledVector(tangent, 0.05);
+  const look = pos.clone()
+    .addScaledVector(normal, TOOL_PLANE_Z)
+    .addScaledVector(tangent, 0.045);
   const cam = pos.clone()
-    .addScaledVector(normal, cavity.camDist)
-    .addScaledVector(tangent, -cavity.camDist * 0.28);
+    .addScaledVector(normal, cavity.camDist + TOOL_PLANE_Z)
+    .addScaledVector(tangent, -cavity.camDist * 0.24);
   return { cam, look, normal, pos };
 }
 
@@ -323,48 +405,63 @@ export function toLocal(cavity, world, target) {
   return target;
 }
 
-const CUT_BAND = 0.03;
-const CUT_REACH = 0.06;
-const NICK_BAND = 0.05;
-
-export function traceCut(cavity, x, y) {
-  if (cavity.stage !== 'closed') return { nick: false, done: false };
+export function traceCut(cavity, x, y, cutBand = 0.032) {
+  if (cavity.stage !== 'closed') return { nick: false, done: false, advanced: false };
   const meas = cavity.guideMeas;
   const sample = sampleGuide(meas, x, y);
   if (!cavity.cutDir) {
-    const dir = chooseDir(meas, sample);
-    if (!dir) return { nick: awayFromEnds(meas, x, y), done: false };
+    const dir = chooseDir(meas, sample, cutBand);
+    if (!dir) {
+      cavity.startPulse = 1;
+      return { nick: false, done: false, advanced: false, offStart: true };
+    }
     cavity.cutDir = dir;
   }
-  const step = advanceTrace(meas, sample, cavity.cutDir, cavity.cutDist);
+  const before = cavity.cutDist;
+  const step = advanceTrace(meas, sample, cavity.cutDir, cavity.cutDist, cutBand);
   cavity.cutDist = step.next;
   const lead = pointAlong(meas, step.leadAlong);
   const fromLead = Math.hypot(x - lead.x, y - lead.y);
-  return { nick: !step.done && fromLead > NICK_BAND, done: step.done };
+  return {
+    nick: !step.done && fromLead > NICK_BAND,
+    done: step.done,
+    advanced: cavity.cutDist > before + 0.001,
+    lead,
+  };
 }
 
 export function traceStitch(cavity, x, y) {
-  if (cavity.stage !== 'extracted') return { nick: false, done: cavity.stage === 'stitched', advanced: false };
-  const meas = cavity.guideMeas;
-  const sample = sampleGuide(meas, x, y);
+  if (cavity.stage !== 'extracted') {
+    return { nick: false, done: cavity.stage === 'stitched', advanced: false };
+  }
+  const pts = cavity.knotPts;
+  const total = pts.length;
   if (!cavity.stitchDir) {
-    const dir = chooseDir(meas, sample);
-    if (!dir) return { nick: awayFromEnds(meas, x, y), done: false, advanced: false };
-    cavity.stitchDir = dir;
+    const d0 = Math.hypot(x - pts[0].x, y - pts[0].y);
+    const dLast = Math.hypot(x - pts[total - 1].x, y - pts[total - 1].y);
+    if (d0 <= STITCH_HIT_RADIUS && d0 <= dLast) {
+      cavity.stitchDir = 1;
+      cavity.stitchIndex = 1;
+      return { nick: false, done: false, advanced: true, pt: pts[0] };
+    }
+    if (dLast <= STITCH_HIT_RADIUS) {
+      cavity.stitchDir = -1;
+      cavity.stitchIndex = 1;
+      return { nick: false, done: false, advanced: true, pt: pts[total - 1] };
+    }
+    return { nick: false, done: false, advanced: false };
   }
-  const step = advanceTrace(meas, sample, cavity.stitchDir, cavity.stitchDist);
-  cavity.stitchDist = step.next;
-  const before = cavity.stitchIndex;
-  while (
-    cavity.stitchIndex < cavity.knotPts.length
-    && cavity.stitchDist + 0.004 >= knotDistance(cavity, cavity.stitchIndex)
-  ) {
+
+  const targetIdx = cavity.stitchDir === -1 ? (total - 1 - cavity.stitchIndex) : cavity.stitchIndex;
+  const target = pts[Math.max(0, Math.min(total - 1, targetIdx))];
+  const dist = Math.hypot(x - target.x, y - target.y);
+  if (dist <= STITCH_HIT_RADIUS) {
     cavity.stitchIndex += 1;
+    const done = cavity.stitchIndex >= total;
+    return { nick: false, done, advanced: true, pt: target };
   }
-  if (step.done) cavity.stitchIndex = cavity.knotPts.length;
-  const lead = pointAlong(meas, step.leadAlong);
-  const fromLead = Math.hypot(x - lead.x, y - lead.y);
-  return { nick: !step.done && fromLead > NICK_BAND, done: step.done, advanced: cavity.stitchIndex > before };
+  // Missing a zigzag stitch dot costs time (blood drip), never a nick!
+  return { nick: false, done: false, advanced: false };
 }
 
 export function cancelCut(cavity) {
@@ -393,10 +490,6 @@ export function finishStitch(cavity) {
 }
 
 function buildCavity(def, hazard) {
-  const path = buildPath(
-    def.pts.map(([x, y]) => ({ x, y })),
-    def.widths
-  );
   const group = new THREE.Group();
   group.position.set(def.position[0], def.position[1], def.position[2]);
   alignGroup(
@@ -405,117 +498,63 @@ function buildCavity(def, hazard) {
     new THREE.Vector3(def.exit[0], def.exit[1], def.exit[2])
   );
 
+  const layoutGroup = new THREE.Group();
+  group.add(layoutGroup);
+
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xd7dee6,
-    metalness: 0.88,
-    roughness: 0.24,
+    color: 0xe2e8f0,
+    metalness: 0.94,
+    roughness: 0.16,
     emissive: 0xffe1a8,
-    emissiveIntensity: 0.2,
+    emissiveIntensity: 0.18,
   });
 
-  const shape = new THREE.Shape(path.safe.map((p) => new THREE.Vector2(p.x, p.y)));
-  const recess = new THREE.Mesh(
-    new THREE.ShapeGeometry(shape),
-    new THREE.MeshStandardMaterial({ color: 0x140e10, roughness: 1, side: THREE.DoubleSide })
-  );
-  recess.position.z = 0.012;
-  recess.visible = false;
-  group.add(recess);
+  const surfacePalette = {
+    skin: { color: 0xdba67e, roughness: 0.58, mark: 0xff5a6a, markEmissive: 0xff465a },
+    hoodie: { color: 0x9a4d5c, roughness: 0.82, mark: 0xfff0cc, markEmissive: 0xffb84d },
+    pants: { color: 0x2b313a, roughness: 0.82, mark: 0xff7888, markEmissive: 0xff5268 },
+  };
+  const surf = surfacePalette[def.surface || 'skin'];
 
-  const rims = [];
-  for (const [a, b] of path.walls) {
-    const rim = addRim(group, a, b, rimMat);
-    if (rim) {
-      rim.visible = false;
-      rims.push(rim);
-    }
-  }
-
-  const guideMeas = measureGuide(path.points);
   const coverMat = new THREE.MeshStandardMaterial({
-    color: 0xe7c2a4,
-    roughness: 0.72,
+    color: surf.color,
+    roughness: surf.roughness,
+    metalness: 0.01,
     side: THREE.DoubleSide,
   });
-  const leftCover = makeHalfCover(path.points, path.left, coverMat);
-  const rightCover = makeHalfCover(path.points, path.right, coverMat);
-  group.add(leftCover, rightCover);
 
   const markMat = new THREE.MeshStandardMaterial({
-    color: 0xff5a6a,
-    emissive: 0xff5a6a,
-    emissiveIntensity: 0.45,
-    roughness: 0.4,
+    color: surf.mark,
+    emissive: surf.markEmissive,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
   });
-  const slitMat = new THREE.MeshStandardMaterial({ color: 0x3a1218, roughness: 0.9 });
-  const markDashes = layDashes(guideMeas, 0.02, 0.008, 0.006, 0.05, markMat, group);
-  const slitBits = layDashes(guideMeas, 0.016, 0.012, 0.008, 0.042, slitMat, group);
-  for (const bit of slitBits) bit.visible = false;
-
-  const threadMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.5 });
-  const thread = new THREE.Group();
-  laySpans(guideMeas, 0.005, 0.004, 0.052, threadMat, thread);
-  const knotPts = [];
-  for (let i = 0; i < 5; i += 1) knotPts.push(pointAlong(guideMeas, guideMeas.length * (i / 4)));
-  for (const knot of knotPts) {
-    const tick = segmentMesh(
-      { x: knot.x - path.side.x * 0.016, y: knot.y - path.side.y * 0.016 },
-      { x: knot.x + path.side.x * 0.016, y: knot.y + path.side.y * 0.016 },
-      0.004,
-      0.004,
-      0.056,
-      threadMat
-    );
-    if (tick) thread.add(tick);
-  }
-  thread.visible = false;
-  group.add(thread);
-
-  const knotGroup = new THREE.Group();
-  const knotMeshes = knotPts.map((knot) => {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.011, 8, 6),
-      new THREE.MeshStandardMaterial({ color: 0xfff6ea, emissive: 0x000000, roughness: 0.4 })
-    );
-    mesh.position.set(knot.x, knot.y, 0.058);
-    knotGroup.add(mesh);
-    return mesh;
-  });
-  knotGroup.visible = false;
-  group.add(knotGroup);
-
-  const mid = pointAlong(guideMeas, guideMeas.length * 0.45);
-  const well = new THREE.Mesh(
-    new THREE.CircleGeometry(0.05, 18),
-    new THREE.MeshBasicMaterial({ color: 0xe23d3d, transparent: true, opacity: 0.72, depthWrite: false })
-  );
-  well.position.set(mid.x, mid.y, 0.034);
-  well.visible = false;
-  group.add(well);
+  markMat.userData = { baseEmissive: surf.markEmissive };
 
   const trayMat = new THREE.MeshStandardMaterial({
-    color: 0xb7fff0,
-    emissive: 0x46f0c8,
-    emissiveIntensity: 0.18,
-    metalness: 0.35,
-    roughness: 0.32,
+    color: 0x5fd9b0,
+    emissive: 0x22b587,
+    emissiveIntensity: 0.26,
+    metalness: 0.28,
+    roughness: 0.34,
   });
-  const tray = new THREE.Mesh(
-    new THREE.BoxGeometry(def.trayHalf * 2, def.trayDepth, 0.02),
-    trayMat
-  );
-  tray.position.set(
-    path.mouth.x + path.tangent.x * (def.trayDepth * 0.5 + 0.008),
-    path.mouth.y + path.tangent.y * (def.trayDepth * 0.5 + 0.008),
-    0.02
-  );
-  tray.rotation.z = Math.atan2(path.tangent.y, path.tangent.x) - Math.PI / 2;
-  tray.visible = false;
-  group.add(tray);
+
+  const startRingMat = new THREE.MeshStandardMaterial({
+    color: 0xffe59a,
+    emissive: 0xffa834,
+    emissiveIntensity: 0.9,
+    roughness: 0.3,
+  });
+
+  const cutFrontMat = new THREE.MeshStandardMaterial({
+    color: 0xfff5d6,
+    emissive: 0xff4b5c,
+    emissiveIntensity: 1.25,
+    roughness: 0.25,
+  });
 
   const piece = makePiece(def.piece);
   piece.scale.setScalar(Math.min(1, (def.pieceRadius / 0.026) * 1.05));
-  piece.position.set(path.pocket.x, path.pocket.y, 0.05);
   piece.visible = false;
   group.add(piece);
 
@@ -540,51 +579,41 @@ function buildCavity(def, hazard) {
   let tape = null;
   if (def.locked) {
     lock = makeLock();
-    lock.position.set(path.pocket.x, path.pocket.y, 0.078);
     group.add(lock);
     tape = makeTape(hazard);
     tape.position.z = 0.064;
     group.add(tape);
   }
 
-  return {
+  const cavity = {
+    def,
     id: def.id,
     name: def.name,
     ailment: def.ailment,
     diagnosis: def.diagnosis,
+    surface: def.surface || 'skin',
     points: def.points,
     pieceRadius: def.pieceRadius,
     tipRadius: TIP_RADIUS,
-    warnPad: def.id === 'head' ? 0.014 : WARN_PAD,
+    warnPad: def.id === 'head' ? 0.015 : WARN_PAD,
     grabRadius: GRAB_RADIUS,
     camDist: def.camDist,
-    group,
-    piece,
-    pieceX: path.pocket.x,
-    pieceY: path.pocket.y,
-    pocket: path.pocket,
-    walls: path.walls,
-    safe: path.safe,
-    mouth: path.mouth,
-    tangent: path.tangent,
-    side: path.side,
     trayHalf: def.trayHalf,
+    trayDepth: def.trayDepth,
+    group,
+    basePos: group.position.clone(),
+    layoutGroup,
+    piece,
+    pieceX: 0,
+    pieceY: 0,
+    prevPieceX: 0,
+    prevPieceY: 0,
     rimMat,
-    trayMat,
-    tray,
-    recess,
-    rims,
-    leftCover,
-    rightCover,
+    coverMat,
     markMat,
-    markDashes,
-    slitBits,
-    thread,
-    knotGroup,
-    knotMeshes,
-    knotPts,
-    well,
-    guideMeas,
+    trayMat,
+    startRingMat,
+    cutFrontMat,
     hit,
     sparks,
     sparkAt: null,
@@ -604,11 +633,216 @@ function buildCavity(def, hazard) {
     cooldown: 0,
     warn: 0,
     flash: 0,
+    startPulse: 0,
     carrying: false,
     locked: Boolean(def.locked),
+    partHits: 0,
+    partNicks: 0,
+    partTime: 0,
+    stars: 0,
+    channelScale: 1,
     phase: Math.random() * Math.PI * 2,
-    guide: def.pts.map(([x, y]) => ({ x, y })),
   };
+
+  initTwistState(cavity);
+  rebuildCavityGeometry(cavity, 1, false);
+  return cavity;
+}
+
+function disposeGroupChildren(grp) {
+  while (grp.children.length > 0) {
+    const child = grp.children[0];
+    grp.remove(child);
+    child.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+    });
+  }
+}
+
+function normalAlong(meas, dist) {
+  const eps = 0.008;
+  const a = pointAlong(meas, Math.max(0, dist - eps));
+  const b = pointAlong(meas, Math.min(meas.length, dist + eps));
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: -dy / len, y: dx / len };
+}
+
+function rebuildCavityGeometry(cavity, channelScale = 1, mirror = false, ptsOverride = null) {
+  const def = cavity.def;
+  cavity.channelScale = channelScale;
+  const rawPts = (ptsOverride || def.pts).map(([x, y]) => ({ x: mirror ? -x : x, y }));
+  const scaledWidths = def.widths.map((w) => w * channelScale);
+  const path = buildPath(rawPts, scaledWidths);
+
+  disposeGroupChildren(cavity.layoutGroup);
+  const lg = cavity.layoutGroup;
+
+  const shape = new THREE.Shape(path.safe.map((p) => new THREE.Vector2(p.x, p.y)));
+  const recess = new THREE.Mesh(
+    new THREE.ShapeGeometry(shape),
+    new THREE.MeshStandardMaterial({
+      map: fleshTexture(),
+      color: 0xd65468,
+      roughness: 0.42,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    })
+  );
+  recess.position.z = 0.012;
+  recess.visible = false;
+  lg.add(recess);
+
+  const rims = [];
+  for (const [a, b] of path.walls) {
+    const rim = addRim(lg, a, b, cavity.rimMat);
+    if (rim) {
+      rim.visible = false;
+      rims.push(rim);
+    }
+  }
+
+  const guideMeas = measureGuide(path.points);
+  const leftCover = makeHalfCover(path.points, path.left, cavity.coverMat);
+  const rightCover = makeHalfCover(path.points, path.right, cavity.coverMat);
+  lg.add(leftCover, rightCover);
+
+  const slitMat = new THREE.MeshStandardMaterial({ color: 0x3a1218, roughness: 0.9 });
+  const markDashes = layDashes(guideMeas, 0.02, 0.008, 0.006, TOOL_PLANE_Z, cavity.markMat, lg);
+  const slitBits = layDashes(guideMeas, 0.014, 0.013, 0.008, TOOL_PLANE_Z - 0.01, slitMat, lg);
+  for (const bit of slitBits) bit.visible = false;
+
+  // Start-end glowing rings and active cut-front beacon
+  const startA = pointAlong(guideMeas, 0);
+  const startB = pointAlong(guideMeas, guideMeas.length);
+  const ringGeo = new THREE.TorusGeometry(0.017, 0.0036, 8, 20);
+  const startMarkerA = new THREE.Mesh(ringGeo, cavity.startRingMat);
+  startMarkerA.position.set(startA.x, startA.y, TOOL_PLANE_Z + 0.004);
+  const startMarkerB = new THREE.Mesh(ringGeo.clone(), cavity.startRingMat);
+  startMarkerB.position.set(startB.x, startB.y, TOOL_PLANE_Z + 0.004);
+  lg.add(startMarkerA, startMarkerB);
+
+  const cutFrontMarker = new THREE.Group();
+  const frontCore = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 10, 8), cavity.cutFrontMat);
+  const frontHalo = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.003, 8, 20), cavity.cutFrontMat);
+  cutFrontMarker.add(frontCore, frontHalo);
+  cutFrontMarker.position.set(startA.x, startA.y, TOOL_PLANE_Z + 0.005);
+  cutFrontMarker.visible = false;
+  lg.add(cutFrontMarker);
+
+  // Zigzag stitch points (6 alternating dots across the incision)
+  const stitchCount = 6;
+  const zigOffset = Math.min(0.026, (def.widths[1] || 0.045) * 0.44 * channelScale);
+  const knotPts = [];
+  for (let i = 0; i < stitchCount; i += 1) {
+    const d = guideMeas.length * (i / (stitchCount - 1));
+    const base = pointAlong(guideMeas, d);
+    const n = normalAlong(guideMeas, d);
+    const sign = i % 2 === 0 ? 1 : -1;
+    knotPts.push({ x: base.x + n.x * zigOffset * sign, y: base.y + n.y * zigOffset * sign });
+  }
+
+  // Final stitched suture visual (crisscross)
+  const threadMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.48 });
+  const thread = new THREE.Group();
+  laySpans(guideMeas, 0.004, 0.0035, TOOL_PLANE_Z - 0.002, new THREE.MeshStandardMaterial({ color: 0x5c232d, roughness: 0.85 }), thread);
+  for (let i = 1; i < knotPts.length; i += 1) {
+    const seg = segmentMesh(knotPts[i - 1], knotPts[i], 0.0048, 0.0045, TOOL_PLANE_Z + 0.003, threadMat);
+    if (seg) thread.add(seg);
+  }
+  thread.visible = false;
+  lg.add(thread);
+
+  // Interactive zigzag dots + live progressive crisscross thread segments
+  const knotGroup = new THREE.Group();
+  const knotMeshes = knotPts.map((knot) => {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.012, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfff6ea, emissive: 0x000000, roughness: 0.35 })
+    );
+    mesh.position.set(knot.x, knot.y, TOOL_PLANE_Z + 0.004);
+    knotGroup.add(mesh);
+    return mesh;
+  });
+
+  const liveThreadMat = new THREE.MeshStandardMaterial({ color: 0xfefaf2, emissive: 0xffe6b3, emissiveIntensity: 0.3, roughness: 0.4 });
+  const guideLinkMat = new THREE.MeshStandardMaterial({ color: 0xffe394, emissive: 0xffb338, emissiveIntensity: 0.65, transparent: true, opacity: 0.72, roughness: 0.4 });
+  const stitchLines = [];
+  const stitchGuides = [];
+  for (let i = 0; i < knotPts.length - 1; i += 1) {
+    const line = segmentMesh(knotPts[i], knotPts[i + 1], 0.0052, 0.0045, TOOL_PLANE_Z + 0.003, liveThreadMat);
+    if (line) {
+      line.visible = false;
+      knotGroup.add(line);
+      stitchLines.push(line);
+    }
+    const guide = segmentMesh(knotPts[i], knotPts[i + 1], 0.003, 0.0025, TOOL_PLANE_Z + 0.002, guideLinkMat);
+    if (guide) {
+      guide.visible = false;
+      knotGroup.add(guide);
+      stitchGuides.push(guide);
+    }
+  }
+  knotGroup.visible = false;
+  lg.add(knotGroup);
+
+  const mid = pointAlong(guideMeas, guideMeas.length * 0.45);
+  const well = new THREE.Mesh(
+    new THREE.CircleGeometry(0.05 * Math.min(1.15, channelScale), 18),
+    new THREE.MeshBasicMaterial({ color: 0xe23d3d, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  well.position.set(mid.x, mid.y, 0.034);
+  well.visible = false;
+  lg.add(well);
+
+  const scaledTrayHalf = def.trayHalf * Math.max(0.95, channelScale);
+  const tray = new THREE.Mesh(
+    new THREE.BoxGeometry(scaledTrayHalf * 2, def.trayDepth, 0.02),
+    cavity.trayMat
+  );
+  tray.position.set(
+    path.mouth.x + path.tangent.x * (def.trayDepth * 0.5 + 0.008),
+    path.mouth.y + path.tangent.y * (def.trayDepth * 0.5 + 0.008),
+    0.02
+  );
+  tray.rotation.z = Math.atan2(path.tangent.y, path.tangent.x) - Math.PI / 2;
+  tray.visible = false;
+  lg.add(tray);
+
+  cavity.pocket = path.pocket;
+  cavity.walls = path.walls;
+  cavity.safe = path.safe;
+  cavity.mouth = path.mouth;
+  cavity.tangent = path.tangent;
+  cavity.side = path.side;
+  cavity.trayHalf = scaledTrayHalf;
+  cavity.tray = tray;
+  cavity.recess = recess;
+  cavity.rims = rims;
+  cavity.leftCover = leftCover;
+  cavity.rightCover = rightCover;
+  cavity.markDashes = markDashes;
+  cavity.slitBits = slitBits;
+  cavity.startMarkerA = startMarkerA;
+  cavity.startMarkerB = startMarkerB;
+  cavity.cutFrontMarker = cutFrontMarker;
+  cavity.thread = thread;
+  cavity.knotGroup = knotGroup;
+  cavity.knotMeshes = knotMeshes;
+  cavity.knotPts = knotPts;
+  cavity.stitchLines = stitchLines;
+  cavity.stitchGuides = stitchGuides;
+  cavity.well = well;
+  cavity.guideMeas = guideMeas;
+  cavity.guide = path.points;
+  cavity.gate = buildGateVisual(cavity);
+  cavity.pieceX = path.pocket.x;
+  cavity.pieceY = path.pocket.y;
+  cavity.prevPieceX = path.pocket.x;
+  cavity.prevPieceY = path.pocket.y;
+  cavity.piece.position.set(path.pocket.x, path.pocket.y, TOOL_PLANE_Z);
+  if (cavity.lock) cavity.lock.position.set(path.pocket.x, path.pocket.y, 0.078);
 }
 
 function buildFlipMarker(id, position) {
@@ -663,13 +897,23 @@ function paintRim(cavity, elapsed) {
 
 function presentCavity(cavity, dt, elapsed) {
   const open = cavity.stage === 'open' || cavity.stage === 'extracted';
-  const goal = open ? 1 : 0;
-  cavity.openAmt += (goal - cavity.openAmt) * Math.min(1, dt * 8);
-  const slide = cavity.openAmt * 0.07;
+  const cutProgress = cavity.stage === 'closed'
+    ? Math.min(1, cavity.cutDist / Math.max(0.0001, cavity.guideMeas.length))
+    : 0;
+  const stitchTotal = Math.max(1, (cavity.knotPts && cavity.knotPts.length) || 5);
+  const stitchProgress = cavity.stage === 'extracted'
+    ? Math.min(1, cavity.stitchIndex / stitchTotal)
+    : 0;
+  let goal = 0;
+  if (cavity.stage === 'open') goal = 1;
+  else if (cavity.stage === 'extracted') goal = Math.max(0.06, 1 - stitchProgress * 0.94);
+  else if (cavity.stage === 'closed') goal = cutProgress * 0.28;
+  cavity.openAmt += (goal - cavity.openAmt) * Math.min(1, dt * 10);
+  const slide = cavity.openAmt * 0.072;
   cavity.leftCover.position.set(cavity.side.x * slide, cavity.side.y * slide, 0.03);
   cavity.rightCover.position.set(-cavity.side.x * slide, -cavity.side.y * slide, 0.03);
 
-  cavity.recess.visible = open;
+  cavity.recess.visible = open || (cavity.stage === 'closed' && cavity.cutDist > 0.002);
   for (const rim of cavity.rims) rim.visible = open;
   cavity.tray.visible = open;
   cavity.piece.visible = open && !cavity.stowed;
@@ -687,13 +931,34 @@ function presentCavity(cavity, dt, elapsed) {
     bit.visible = cavity.stage === 'closed' && cavity.cutDist > 0.002 && opened;
   }
 
+  // Start rings and active cut-front marker
+  const showStarts = cavity.stage === 'closed' && !cavity.locked && cavity.cutDir === 0;
+  cavity.startMarkerA.visible = showStarts;
+  cavity.startMarkerB.visible = showStarts;
+  if (showStarts) {
+    const sPulse = 1 + 0.16 * Math.sin(elapsed * 5 + cavity.phase) + (cavity.startPulse || 0) * 0.35;
+    cavity.startMarkerA.scale.setScalar(sPulse);
+    cavity.startMarkerB.scale.setScalar(sPulse);
+    cavity.startRingMat.emissiveIntensity = 0.75 + 0.45 * Math.sin(elapsed * 5) + (cavity.startPulse || 0) * 0.9;
+  }
+
+  const showFront = cavity.stage === 'closed' && !cavity.locked && cavity.cutDir !== 0;
+  cavity.cutFrontMarker.visible = showFront;
+  if (showFront) {
+    const leadPt = pointAlong(cavity.guideMeas, cutEdge);
+    cavity.cutFrontMarker.position.set(leadPt.x, leadPt.y, TOOL_PLANE_Z + 0.005);
+    const fPulse = 1 + 0.18 * Math.sin(elapsed * 9);
+    cavity.cutFrontMarker.scale.setScalar(fPulse);
+  }
+
   if (cavity.flash > 0 && cavity.stage === 'closed') {
     cavity.markMat.emissive.setHex(0xff2a1a);
     cavity.markMat.emissiveIntensity = 1.4 * cavity.flash;
   } else {
     const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3 + cavity.phase);
-    cavity.markMat.emissive.setHex(cavity.locked ? 0x8a5a62 : 0xff5a6a);
-    cavity.markMat.emissiveIntensity = cavity.locked ? 0.08 : 0.25 + pulse * 0.9;
+    const baseHex = (cavity.markMat.userData && cavity.markMat.userData.baseEmissive) || 0xff5a6a;
+    cavity.markMat.emissive.setHex(cavity.locked ? 0x8a5a62 : baseHex);
+    cavity.markMat.emissiveIntensity = cavity.locked ? 0.08 : 0.35 + pulse * 0.85;
   }
 
   cavity.well.visible = open;
@@ -706,14 +971,40 @@ function presentCavity(cavity, dt, elapsed) {
   if (cavity.stage === 'extracted') {
     const lastKnot = cavity.knotMeshes.length - 1;
     const fromEnd = cavity.stitchDir === -1;
+    const noDir = cavity.stitchDir === 0;
     cavity.knotMeshes.forEach((mesh, i) => {
-      const current = fromEnd ? i === lastKnot - cavity.stitchIndex : i === cavity.stitchIndex;
-      const tied = fromEnd ? i > lastKnot - cavity.stitchIndex : i < cavity.stitchIndex;
-      mesh.material.color.setHex(tied ? 0xf4efe4 : 0xfff6ea);
-      mesh.material.emissive.setHex(current ? 0xffe1a8 : 0x000000);
-      mesh.material.emissiveIntensity = current ? 0.7 + 0.3 * Math.sin(elapsed * 8) : 0;
-      mesh.scale.setScalar(current ? 1.35 : 1);
+      let current = false;
+      let tied = false;
+      if (noDir) {
+        current = i === 0 || i === lastKnot;
+      } else {
+        current = fromEnd ? i === lastKnot - cavity.stitchIndex : i === cavity.stitchIndex;
+        tied = fromEnd ? i > lastKnot - cavity.stitchIndex : i < cavity.stitchIndex;
+      }
+      mesh.material.color.setHex(tied ? 0x67e8c0 : (current ? 0xfff8dc : 0xd8cec0));
+      mesh.material.emissive.setHex(current ? 0xffb338 : (tied ? 0x1a7a5c : 0x000000));
+      mesh.material.emissiveIntensity = current ? 0.95 + 0.45 * Math.sin(elapsed * 8) : (tied ? 0.35 : 0);
+      mesh.scale.setScalar(current ? 1.45 + 0.14 * Math.sin(elapsed * 8) : (tied ? 0.88 : 0.95));
     });
+
+    // Show completed crisscross suture segments + subtle guide to next dot
+    const lineCount = cavity.stitchLines.length;
+    for (let i = 0; i < lineCount; i += 1) {
+      let doneSeg = false;
+      let nextSeg = false;
+      if (!noDir) {
+        if (!fromEnd) {
+          doneSeg = i < cavity.stitchIndex - 1;
+          nextSeg = i === cavity.stitchIndex - 1;
+        } else {
+          const rev = lineCount - 1 - i;
+          doneSeg = rev < cavity.stitchIndex - 1;
+          nextSeg = rev === cavity.stitchIndex - 1;
+        }
+      }
+      cavity.stitchLines[i].visible = doneSeg;
+      cavity.stitchGuides[i].visible = nextSeg;
+    }
   }
 
   cavity.thread.visible = cavity.stage === 'stitched';
@@ -734,14 +1025,46 @@ function paintSparks(cavity, elapsed) {
   }
 }
 
+let cachedFleshTex = null;
+function fleshTexture() {
+  if (cachedFleshTex) return cachedFleshTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 72);
+  g.addColorStop(0, '#c04458');
+  g.addColorStop(0.55, '#8c2234');
+  g.addColorStop(1, '#4c101b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  // Subtle organic striated tissue fibres
+  ctx.strokeStyle = 'rgba(255, 190, 200, 0.14)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 14; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(0, i * 10);
+    ctx.bezierCurveTo(40, i * 10 + 5, 88, i * 10 - 5, 128, i * 10 + 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  cachedFleshTex = tex;
+  return tex;
+}
+
 function addRim(group, a, b, material) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.hypot(dx, dy);
   if (length < 0.0001) return;
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, 0.022, 0.03), material);
-  mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0.032);
-  mesh.rotation.z = Math.atan2(dy, dx);
+  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, length, 5, 10), material);
+  mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0.033);
+  mesh.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+  mesh.scale.set(1, 1, 1.35);
   mesh.castShadow = true;
   group.add(mesh);
   return mesh;
@@ -760,17 +1083,54 @@ function alignGroup(group, normal, exitHint) {
 function buildPath(points, widths) {
   const left = [];
   const right = [];
-  for (let i = 0; i < points.length; i += 1) {
-    const prev = points[Math.max(0, i - 1)];
-    const next = points[Math.min(points.length - 1, i + 1)];
-    let tx = next.x - prev.x;
-    let ty = next.y - prev.y;
-    const len = Math.hypot(tx, ty) || 1;
-    tx /= len;
-    ty /= len;
+  const n = points.length;
+  for (let i = 0; i < n; i += 1) {
     const w = widths[i];
-    left.push({ x: points[i].x - ty * w, y: points[i].y + tx * w });
-    right.push({ x: points[i].x + ty * w, y: points[i].y - tx * w });
+    let nx = 0;
+    let ny = 1;
+    let miter = w;
+
+    if (i === 0) {
+      const dx = points[1].x - points[0].x;
+      const dy = points[1].y - points[0].y;
+      const len = Math.hypot(dx, dy) || 1;
+      nx = -dy / len;
+      ny = dx / len;
+    } else if (i === n - 1) {
+      const dx = points[i].x - points[i - 1].x;
+      const dy = points[i].y - points[i - 1].y;
+      const len = Math.hypot(dx, dy) || 1;
+      nx = -dy / len;
+      ny = dx / len;
+    } else {
+      const d1x = points[i].x - points[i - 1].x;
+      const d1y = points[i].y - points[i - 1].y;
+      const l1 = Math.hypot(d1x, d1y) || 1;
+      const n1x = -d1y / l1;
+      const n1y = d1x / l1;
+
+      const d2x = points[i + 1].x - points[i].x;
+      const d2y = points[i + 1].y - points[i].y;
+      const l2 = Math.hypot(d2x, d2y) || 1;
+      const n2x = -d2y / l2;
+      const n2y = d2x / l2;
+
+      const mx = n1x + n2x;
+      const my = n1y + n2y;
+      const ml = Math.hypot(mx, my);
+      if (ml < 1e-4) {
+        nx = n1x;
+        ny = n1y;
+      } else {
+        nx = mx / ml;
+        ny = my / ml;
+        const dot = Math.max(0.5, nx * n1x + ny * n1y);
+        miter = Math.min(w * 2, w / dot);
+      }
+    }
+
+    left.push({ x: points[i].x + nx * miter, y: points[i].y + ny * miter });
+    right.push({ x: points[i].x - nx * miter, y: points[i].y - ny * miter });
   }
 
   const safe = left.concat(right.slice().reverse());
@@ -831,39 +1191,29 @@ function knotDistance(cavity, index) {
   return cavity.guideMeas.length * (index / last);
 }
 
-function chooseDir(meas, sample) {
-  const nearStart = sample.dist <= CUT_BAND && sample.along <= CUT_REACH;
-  const nearEnd = sample.dist <= CUT_BAND && sample.along >= meas.length - CUT_REACH;
+function chooseDir(meas, sample, cutBand) {
+  const nearStart = sample.dist <= cutBand && sample.along <= CUT_REACH;
+  const nearEnd = sample.dist <= cutBand && sample.along >= meas.length - CUT_REACH;
   if (!nearStart && !nearEnd) return 0;
   if (nearStart && nearEnd) return sample.along <= meas.length * 0.5 ? 1 : -1;
   return nearEnd ? -1 : 1;
 }
 
-function awayFromEnds(meas, x, y) {
-  const start = pointAlong(meas, 0);
-  const end = pointAlong(meas, meas.length);
-  const fromEnds = Math.min(
-    Math.hypot(x - start.x, y - start.y),
-    Math.hypot(x - end.x, y - end.y)
-  );
-  return fromEnds > NICK_BAND;
-}
-
-function advanceTrace(meas, sample, dir, covered) {
+function advanceTrace(meas, sample, dir, covered, cutBand) {
   const progressed = dir === 1 ? sample.along : meas.length - sample.along;
   let next = covered;
   if (
-    sample.dist <= CUT_BAND
-    && progressed >= covered - 0.012
+    sample.dist <= cutBand
+    && progressed >= covered - 0.014
     && progressed <= covered + CUT_REACH
   ) {
     next = Math.max(covered, progressed);
   }
   const finishAlong = dir === 1 ? meas.length : 0;
   if (
-    sample.dist <= CUT_BAND
-    && Math.abs(sample.along - finishAlong) <= 0.014
-    && next >= meas.length - 0.05
+    sample.dist <= cutBand
+    && Math.abs(sample.along - finishAlong) <= 0.016
+    && next >= meas.length - 0.055
   ) {
     next = meas.length;
   }
@@ -961,6 +1311,40 @@ function closestOnSegment(px, py, a, b) {
   let t = denom > 0 ? ((px - a.x) * abx + (py - a.y) * aby) / denom : 0;
   t = Math.max(0, Math.min(1, t));
   return { x: a.x + abx * t, y: a.y + aby * t };
+}
+
+function segmentsIntersect(a, b, c, d) {
+  const ccw = (p1, p2, p3) => (p3.y - p1.y) * (p2.x - p1.x) - (p2.y - p1.y) * (p3.x - p1.x);
+  const d1 = ccw(a, b, c);
+  const d2 = ccw(a, b, d);
+  const d3 = ccw(c, d, a);
+  const d4 = ccw(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0))
+    && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function segmentToSegmentDist(a, b, c, d) {
+  if (segmentsIntersect(a, b, c, d)) {
+    const mid = closestOnSegment((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, c, d);
+    return { dist: 0, onB: mid };
+  }
+  const c1 = closestOnSegment(a.x, a.y, c, d);
+  let best = Math.hypot(a.x - c1.x, a.y - c1.y);
+  let onB = c1;
+
+  const c2 = closestOnSegment(b.x, b.y, c, d);
+  const d2 = Math.hypot(b.x - c2.x, b.y - c2.y);
+  if (d2 < best) { best = d2; onB = c2; }
+
+  const c3 = closestOnSegment(c.x, c.y, a, b);
+  const d3 = Math.hypot(c.x - c3.x, c.y - c3.y);
+  if (d3 < best) { best = d3; onB = c; }
+
+  const c4 = closestOnSegment(d.x, d.y, a, b);
+  const d4 = Math.hypot(d.x - c4.x, d.y - c4.y);
+  if (d4 < best) { best = d4; onB = d; }
+
+  return { dist: best, onB };
 }
 
 function hazardTexture() {
