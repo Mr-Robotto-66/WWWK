@@ -1,171 +1,262 @@
-import { DIFFICULTIES, DEFAULT_DIFFICULTY } from './config.js';
+import { DIFFICULTIES, DEFAULT_DIFFICULTY, PART_PAR } from './config.js';
 
-const BEST_KEY = 'wwwk.bestScore';
-const FAST_KEY = 'wwwk.fastestMs';
-const RECORD_PREFIX = 'wwwk.rec.';
+const RECORD_PREFIX = 'wwwk.secondOpinion.v1.';
+
+function node(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+function starCount(row) {
+  return row.stars ?? row.awards?.filter(Boolean).length ?? 0;
+}
+
+function notes(row) {
+  const { finding, objection, objective } = row.proc ?? row;
+  const block = node('span', 'notes');
+  if (finding) block.append(node('span', 'finding', finding));
+  if (objection) block.append(node('span', 'objection', `Kieran: “${objection}”`));
+  const awards = node('span', 'awards');
+  const titles = ['Clean', objective || 'Signature', 'Under par'];
+  titles.forEach((title, i) => {
+    const earned = row.awards?.[i] ?? (i < starCount(row));
+    const star = node('span', earned ? 'earned' : '', `${earned ? '★' : '☆'} ${title}`);
+    star.setAttribute('aria-label', `${title}: ${earned ? 'earned' : 'missed'}`);
+    awards.append(star);
+  });
+  block.append(awards);
+  return block;
+}
+
+// The same filing entry can be reopened in the clipboard and the final report.
+function filedCase(row, report = false) {
+  const details = node('details');
+  const summary = node('summary');
+  const count = starCount(row);
+  const result = node('span', 'result', '★'.repeat(count) + '☆'.repeat(3 - count));
+  result.setAttribute('aria-label', `${count} of 3 stars`);
+  summary.append(node('strong', '', row.name), result);
+  if (report) summary.append(node('span', 'points', row.points.toLocaleString()));
+  const content = node('div', 'file-entry');
+  content.append(node('span', 'complaint', `Complaint: ${row.ailment}`), notes(row));
+  details.append(summary, content);
+  return details;
+}
 
 export function createUI() {
   const $ = (id) => document.getElementById(id);
   const title = $('title');
+  const play = $('play');
   const hud = $('hud');
-  const timer = $('timer');
   const blood = $('blood');
-  const bloodFill = $('blood-fill');
-  const bloodPct = $('blood-pct');
-  const vignette = $('vignette');
-  const cleared = $('cleared');
-  const scoreEl = $('score');
-  const streakPill = $('streak-pill');
-  const streakText = $('streak-text');
-  const mute = $('mute');
-  const pauseBtn = $('pause-btn');
+  const score = $('score');
   const chartToggle = $('chart-toggle');
   const patientChart = $('patient-chart');
   const patientList = $('patient-list');
   const stepper = $('stepper');
-  const stepPart = $('step-part');
-  const stepTwist = $('step-twist');
-  const stepPills = Array.from(stepper.querySelectorAll('li'));
-  const coachHint = $('coach-hint');
-  const coachText = $('coach-text');
-  const zoomout = $('zoomout');
   const hint = $('hint');
   const tooltip = $('tooltip');
   const stamp = $('stamp');
-  const stampPart = $('stamp-part');
-  const stampAilment = $('stamp-ailment');
-  const stampStars = $('stamp-stars');
-  const stampDx = $('stamp-dx');
-  const stampBonus = $('stamp-bonus');
-  const pauseModal = $('pause-modal');
-  const volSlider = $('vol-slider');
-  const volLabel = $('vol-label');
+  const finale = $('finale');
+  const pause = $('pause-modal');
+  const recovery = $('recovery');
   const chart = $('chart');
-  const chartDiff = $('chart-diff');
-  const chartHeadline = $('chart-headline');
-  const chartSeal = $('chart-seal');
-  const chartGrade = $('chart-grade');
-  const chartSub = $('chart-sub');
-  const chartList = $('chart-list');
-  const chartStats = $('chart-stats');
-  const chartRank = $('chart-rank');
-  const records = $('records');
-  const diffPicker = $('diff-picker');
-  const diffDesc = $('diff-desc');
-  const diffButtons = Array.from(diffPicker.querySelectorAll('.diff-btn'));
-
+  const diffButtons = [...$('diff-picker').querySelectorAll('[data-diff]')];
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let currentDiff = DEFAULT_DIFFICULTY;
-  let chartOpen = true;
-  let displayedScore = 0;
   let targetScore = 0;
-  let scoreRaf = null;
-  let coachTimer = null;
-  const seenHints = new Set();
+  let displayedScore = 0;
+  let scoreRaf = 0;
+  let lastBlood = -1;
+  let onStart, onAgain, onZoom, onMute, onDifficulty, onPause, onResume, onRestart;
+  let onQuit, onVolume, onChartPick, onRecovery, onSkip, onRoute;
 
-  let onStart = () => {};
-  let onAgain = () => {};
-  let onZoom = () => {};
-  let onMute = () => {};
-  let onDifficulty = () => {};
-  let onPause = () => {};
-  let onResume = () => {};
-  let onRestart = () => {};
-  let onQuit = () => {};
-  let onVolume = () => {};
-  let onChartPick = () => {};
-
-  $('start').addEventListener('click', () => onStart());
-  $('again').addEventListener('click', () => onAgain());
-  $('chart-title').addEventListener('click', () => {
-    chart.hidden = true;
-    onQuit();
-  });
-  zoomout.addEventListener('click', () => onZoom());
-  mute.addEventListener('click', () => onMute());
-  pauseBtn.addEventListener('click', () => onPause());
-  $('resume-btn').addEventListener('click', () => onResume());
-  $('restart-btn').addEventListener('click', () => onRestart());
-  $('quit-btn').addEventListener('click', () => onQuit());
-
-  volSlider.addEventListener('input', () => {
-    const val = Number(volSlider.value) || 0;
-    volLabel.textContent = `${val}%`;
-    onVolume(val / 100);
-  });
-
-  chartToggle.addEventListener('click', () => {
-    chartOpen = !chartOpen;
-    patientChart.hidden = !chartOpen;
-    chartToggle.setAttribute('aria-expanded', chartOpen ? 'true' : 'false');
-  });
-
-  for (const btn of diffButtons) {
-    btn.addEventListener('click', () => {
-      selectDifficulty(btn.dataset.diff);
-    });
+  $('start').addEventListener('click', () => onStart?.());
+  $('again').addEventListener('click', () => onAgain?.());
+  $('chart-title').addEventListener('click', () => onQuit?.());
+  $('zoomout').addEventListener('click', () => onZoom?.());
+  $('mute').addEventListener('click', () => onMute?.());
+  $('pause-btn').addEventListener('click', () => onPause?.());
+  $('resume-btn').addEventListener('click', () => onResume?.());
+  $('restart-btn').addEventListener('click', () => onRestart?.());
+  $('quit-btn').addEventListener('click', () => onQuit?.());
+  $('retry').addEventListener('click', () => onRecovery?.(true));
+  $('end-run').addEventListener('click', () => onRecovery?.(false));
+  stamp.addEventListener('click', () => onSkip?.());
+  finale.addEventListener('click', () => onSkip?.());
+  for (const btn of $('routes').querySelectorAll('button')) {
+    btn.addEventListener('click', () => onRoute?.(btn.dataset.route));
   }
+  // Modal state belongs to the game, including Escape and mobile back.
+  recovery.addEventListener('cancel', (event) => event.preventDefault());
+  pause.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    onResume?.();
+  });
+  $('vol-slider').addEventListener('input', (event) => {
+    const val = Number(event.target.value);
+    $('vol-label').textContent = `${val}%`;
+    onVolume?.(val / 100);
+  });
+  chartToggle.addEventListener('click', () => showFile(patientChart.hidden));
+
+  title.addEventListener('keydown', (event) => {
+    // A focused button gets its native Enter click, not the global shortcut too.
+    if (event.key === 'Enter' && event.target.matches('button')) event.stopPropagation();
+  });
+  diffButtons.forEach((btn, i) => {
+    btn.addEventListener('click', () => selectDifficulty(btn.dataset.diff));
+    btn.addEventListener('keydown', (event) => {
+      const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      const next = diffButtons[(i + delta + diffButtons.length) % diffButtons.length];
+      selectDifficulty(next.dataset.diff);
+      next.focus();
+    });
+  });
 
   function selectDifficulty(id) {
     if (!DIFFICULTIES[id]) return;
     currentDiff = id;
     for (const btn of diffButtons) {
       const active = btn.dataset.diff === id;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      btn.setAttribute('aria-checked', String(active));
+      btn.tabIndex = active ? 0 : -1;
     }
-    diffDesc.textContent = DIFFICULTIES[id].subtitle;
+    $('diff-desc').textContent = DIFFICULTIES[id].subtitle;
     paintRecords(id);
-    onDifficulty(id);
+    onDifficulty?.(id);
   }
 
-  function paintRecords(diffId = currentDiff) {
-    const { best, fastest, stars } = readRecords(diffId);
-    if (!best && !fastest && !stars) {
-      records.textContent = 'No operations on file for this tier yet.';
-      return;
-    }
+  function paintRecords(id = currentDiff) {
+    const { best, fastest, stars } = readRecords(id);
     const bits = [];
     if (best) bits.push(`Best ${best.toLocaleString()}`);
     if (fastest) bits.push(`Fastest ${formatClock(fastest / 1000)}`);
     if (stars) bits.push(`★ ${stars}/24`);
-    records.textContent = bits.join('  ·  ');
+    $('records').textContent = bits.join(' · ') || 'No successful operations on file.';
   }
 
-  function showOnceHint(key, text) {
-    if (seenHints.has(key)) return;
-    seenHints.add(key);
-    coachText.textContent = text;
-    coachHint.hidden = false;
-    if (coachTimer) clearTimeout(coachTimer);
-    coachTimer = setTimeout(() => {
-      coachHint.hidden = true;
-    }, 4500);
+  function showFile(visible) {
+    patientChart.hidden = !visible;
+    chartToggle.setAttribute('aria-expanded', String(visible));
+  }
+
+  function updatePatientChart(cavities, activeId) {
+    const overview = activeId == null;
+    chartToggle.hidden = !overview;
+    showFile(overview && title.hidden && chart.hidden && stamp.hidden && finale.hidden);
+    if (!overview) return;
+
+    // Keep the live choices above past paperwork, even on a short screen.
+    const pending = cavities.filter(c => !c.done).sort((a, b) => a.proc.round - b.proc.round);
+    const available = pending.filter(c => !c.locked);
+    const current = available[0] ?? pending[0];
+    $('round').textContent = current?.id === 'head' ? 'Finale' : current ? `Round ${current.proc.round}` : 'Closed';
+    $('round-title').textContent = current?.proc.roundTitle ?? 'All cases filed';
+    $('round-action').textContent = current?.resume ? 'Resume your unfinished case.' :
+      available.length > 1 ? 'Choose a case. Any order.' :
+      available.length ? 'Select the remaining case.' : 'Awaiting sign-off.';
+
+    patientList.replaceChildren();
+    for (const c of available) {
+      const li = node('li', c.resume ? 'resume' : 'available');
+      const btn = node('button');
+      btn.type = 'button';
+      const par = PART_PAR[c.id] * DIFFICULTIES[currentDiff].parMult;
+      btn.title = `★ Clean handling · ★ ${c.proc.objective} · ★ ${Number(par.toFixed(2))}s`;
+      btn.addEventListener('click', () => onChartPick?.(c.id));
+      const info = node('span');
+      info.append(node('strong', '', c.name), node('span', 'complaint', c.ailment));
+      btn.append(info, node('span', 'pick', c.resume ? 'Resume →' : 'Open →'));
+      li.append(btn);
+      patientList.append(li);
+    }
+    for (const c of cavities.filter(c => c.done)) {
+      const li = node('li', 'done');
+      li.append(filedCase(c));
+      patientList.append(li);
+    }
+    for (const c of pending.filter(c => c.locked)) {
+      const li = node('li', 'locked');
+      const status = c.id === 'head' ? 'Finale' : `R${c.proc.round}`;
+      li.append(node('span', '', c.name), node('small', '', `Locked · ${status}`));
+      patientList.append(li);
+    }
+    patientList.scrollTop = 0;
+  }
+
+  function setStep(stepName, cavity) {
+    stepper.hidden = !stepName || !cavity;
+    if (stepper.hidden) return;
+    $('step-part').textContent = cavity.name;
+    const { steps } = cavity.proc;
+    const current = steps.indexOf(stepName);
+    const pills = steps.map((step, i) => {
+      const li = node('li', i === current ? 'active' : '', step[0].toUpperCase() + step.slice(1));
+      li.dataset.step = step;
+      if (i === current) li.setAttribute('aria-current', 'step');
+      if (i < current) li.className = 'done';
+      return li;
+    });
+    $('step-pills').replaceChildren(...pills);
   }
 
   function animateScore() {
-    if (displayedScore === targetScore) {
-      scoreRaf = null;
-      return;
-    }
     const diff = targetScore - displayedScore;
-    const step = Math.sign(diff) * Math.max(12, Math.ceil(Math.abs(diff) * 0.18));
-    if (Math.abs(diff) <= Math.abs(step)) displayedScore = targetScore;
-    else displayedScore += step;
-    scoreEl.textContent = displayedScore.toLocaleString();
-    scoreRaf = requestAnimationFrame(animateScore);
+    const step = Math.max(12, Math.ceil(Math.abs(diff) * 0.18));
+    displayedScore = Math.abs(diff) <= step ? targetScore : displayedScore + Math.sign(diff) * step;
+    score.textContent = displayedScore.toLocaleString();
+    scoreRaf = displayedScore === targetScore ? 0 : requestAnimationFrame(animateScore);
   }
 
-  function starsMarkup(n) {
-    let html = '';
-    for (let i = 0; i < 3; i += 1) {
-      html += i < n ? '<span>★</span>' : '<span class="star-off">★</span>';
+  function showStamp(cavity, meta = {}) {
+    showFile(false);
+    $('stamp-part').textContent = cavity.name;
+    $('stamp-notes').replaceChildren(notes(cavity));
+    const bits = [`${meta.stars ?? starCount(cavity)}/3 ★`];
+    if (meta.pts != null) bits.push(`+${meta.pts.toLocaleString()} pts`);
+    if (meta.streak >= 2) bits.push(`${meta.streak} clean${meta.streakMult ? ` ×${meta.streakMult}` : ''}`);
+    $('stamp-bonus').textContent = bits.join(' · ');
+    stamp.hidden = false;
+  }
+
+  function showChart(data) {
+    showFile(false);
+    play.hidden = true;
+    stamp.hidden = finale.hidden = true;
+    $('chart-diff').textContent = data.difficulty || 'Doctor';
+    $('chart-headline').textContent = data.headline;
+    $('chart-sub').textContent = data.sub;
+    $('chart-seal').classList.toggle('fail', !data.won);
+    $('chart-grade').textContent = data.rankGrade || '—';
+    $('chart-rank').textContent = data.rank;
+    const list = $('chart-list');
+    list.replaceChildren();
+    data.rows.forEach((row, i) => {
+      const li = node('li', row.done ? 'done' : 'pending');
+      if (row.done) li.append(filedCase(row, true));
+      else li.append(node('span', '', row.name), node('small', '', 'Unresolved'));
+      li.style.setProperty('--row', i);
+      list.append(li);
+    });
+    const stats = $('chart-stats');
+    stats.replaceChildren();
+    for (const [label, value] of data.stats) {
+      const total = label === 'Total';
+      const text = total && data.total != null ? data.total.toLocaleString() : value;
+      stats.append(node('dt', total ? 'total' : '', label), node('dd', total ? 'total' : '', text));
     }
-    return html;
+    // CSS handles the entire reveal; leaving the report cancels it synchronously.
+    chart.hidden = false;
+    chart.scrollTop = 0;
+    $('again').focus({ preventScroll: true });
   }
 
-  paintRecords(currentDiff);
-  $('start').focus();
-
+  selectDifficulty(DEFAULT_DIFFICULTY);
   return {
     onStart(fn) { onStart = fn; },
     onAgain(fn) { onAgain = fn; },
@@ -178,292 +269,121 @@ export function createUI() {
     onQuit(fn) { onQuit = fn; },
     onVolume(fn) { onVolume = fn; },
     onChartPick(fn) { onChartPick = fn; },
-    paintRecords,
+    onRecovery(fn) { onRecovery = fn; },
+    onSkip(fn) { onSkip = fn; },
+    onRoute(fn) { onRoute = fn; },
+    paintRecords, updatePatientChart, setStep, showStamp, showChart,
     showTitle(diffId = currentDiff) {
       selectDifficulty(diffId);
       title.hidden = false;
-      hud.hidden = true;
-      patientChart.hidden = true;
-      stepper.hidden = true;
-      coachHint.hidden = true;
-      pauseModal.hidden = true;
-      zoomout.hidden = true;
-      hint.hidden = true;
+      title.scrollTop = 0;
+      play.hidden = chart.hidden = hud.hidden = true;
+      stamp.hidden = finale.hidden = tooltip.hidden = true;
+      $('routes').hidden = $('zoomout').hidden = hint.hidden = stepper.hidden = true;
+      pause.close();
+      recovery.close();
+      showFile(false);
+      $('vignette').style.background = '';
+      lastBlood = -1;
     },
     hideTitle() {
       title.hidden = true;
-      hud.hidden = false;
-      patientChart.hidden = !chartOpen;
+      play.hidden = hud.hidden = false;
     },
-    setPaused(isPaused) {
-      pauseModal.hidden = !isPaused;
-      if (isPaused) $('resume-btn').focus();
+    setPaused(paused) {
+      if (paused) pause.showModal();
+      else pause.close();
+    },
+    setRecovery(cavity, reason = '') {
+      if (!cavity) {
+        recovery.close();
+        return;
+      }
+      $('incident-part').textContent = cavity.name;
+      $('incident').textContent = reason;
+      recovery.showModal();
+    },
+    setCoverUsed(used) {
+      $('cover').textContent = used ? 'Used' : '1 left';
+      $('cover').classList.toggle('used', used);
+    },
+    setRoutes(cavity) { $('routes').hidden = !cavity; },
+    setFinale(visible) {
+      if (visible) {
+        showFile(false);
+        stamp.hidden = true;
+      }
+      finale.hidden = !visible;
     },
     setTimer(seconds) {
-      timer.textContent = formatClock(seconds);
+      const value = formatClock(seconds);
+      if ($('timer').textContent !== value) $('timer').textContent = value;
     },
     setBlood(amount) {
       const clamped = Math.max(0, Math.min(100, amount));
-      bloodFill.style.width = `${clamped}%`;
-      bloodPct.textContent = `${Math.round(clamped)}%`;
+      if (clamped === lastBlood) return;
+      lastBlood = clamped;
+      $('blood-fill').style.width = `${clamped}%`;
+      $('blood-pct').textContent = `${Math.round(clamped)}%`;
       blood.classList.toggle('danger', clamped >= 70);
       blood.setAttribute('aria-valuenow', String(Math.round(clamped)));
       const t = clamped / 100;
-      const inner = 50 - t * 18;
-      const alpha = (0.16 + t * 0.52).toFixed(3);
-      const red = Math.round(30 + t * 96);
-      const green = Math.round(46 - t * 32);
-      const blue = Math.round(40 - t * 26);
-      vignette.style.background = `radial-gradient(ellipse at center, transparent ${inner}%, rgba(${red}, ${green}, ${blue}, ${alpha}) 100%)`;
+      const edge = `rgba(${Math.round(30 + t * 96)}, ${Math.round(46 - t * 32)}, ${Math.round(40 - t * 26)}, ${0.16 + t * 0.52})`;
+      $('vignette').style.background = `radial-gradient(ellipse at center, transparent ${50 - t * 18}%, ${edge} 100%)`;
     },
     flashBlood() {
       blood.classList.remove('flash');
       void blood.offsetWidth;
       blood.classList.add('flash');
     },
-    setHint(text) { hint.textContent = text; },
-    setCleared(n) { cleared.textContent = `${n}/8`; },
+    setHint(text) { if (hint.textContent !== text) hint.textContent = text; },
+    setCleared(n) {
+      if ($('cleared').textContent !== `${n}/8`) $('cleared').textContent = `${n}/8`;
+    },
     setScore(n) {
-      if (n === 0) {
-        displayedScore = 0;
-        targetScore = 0;
-        scoreEl.textContent = '0';
-        return;
-      }
-      if (n !== targetScore) {
-        targetScore = n;
-        scoreEl.classList.remove('pop');
-        void scoreEl.offsetWidth;
-        scoreEl.classList.add('pop');
-        if (!scoreRaf) scoreRaf = requestAnimationFrame(animateScore);
-      }
+      if (targetScore === n) return;
+      targetScore = n;
+      if (n === 0 || reducedMotion.matches) {
+        cancelAnimationFrame(scoreRaf);
+        scoreRaf = 0;
+        displayedScore = n;
+        score.textContent = n.toLocaleString();
+      } else if (!scoreRaf) animateScore();
     },
     setStreak(streak) {
-      if (streak >= 2) {
-        const mult = (1 + Math.min(3, streak - 1) * 0.25).toFixed(2).replace(/\.00$/, '');
-        streakText.textContent = `${streak} CLEAN · x${mult}`;
-        streakPill.hidden = false;
-      } else {
-        streakPill.hidden = true;
-      }
-    },
-    setStep(stepName, cavity = null) {
-      if (!stepName || !cavity) {
-        stepper.hidden = true;
-        return;
-      }
-      stepper.hidden = false;
-      stepPart.textContent = `${cavity.name} — ${cavity.ailment}`;
-      if (stepName === 'extract' && cavity.twist && cavity.twist.label) {
-        stepTwist.textContent = cavity.twist.label;
-        stepTwist.hidden = false;
-      } else {
-        stepTwist.hidden = true;
-      }
-      const order = ['cut', 'extract', 'stitch'];
-      const curIdx = order.indexOf(stepName);
-      stepPills.forEach((li, idx) => {
-        li.classList.toggle('active', idx === curIdx);
-        li.classList.toggle('done', idx < curIdx);
-      });
-
-      if (stepName === 'cut') {
-        showOnceHint('cut', 'Hold on either glowing ring and trace along the dashed line.');
-      } else if (stepName === 'extract') {
-        showOnceHint('extract', 'Grab the object and ease it into the glowing mint tray — avoid the metal!');
-      } else if (stepName === 'stitch') {
-        showOnceHint('stitch', 'Drag across the glowing zigzag dots to pull the wound closed.');
-      }
-    },
-    updatePatientChart(cavities, activeId) {
-      patientList.replaceChildren();
-      for (const c of cavities) {
-        const li = document.createElement('li');
-        if (c.done) li.className = 'done';
-        else if (c.locked) li.className = 'locked';
-        else if (c.id === activeId) li.className = 'active';
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.disabled = c.done || c.locked;
-        btn.addEventListener('click', () => onChartPick(c.id));
-
-        const left = document.createElement('span');
-        left.className = 'pc-left';
-
-        const icon = document.createElement('span');
-        icon.className = 'pc-icon';
-        if (c.done) {
-          icon.classList.add('done');
-          icon.textContent = '✓';
-        } else if (c.locked) {
-          icon.classList.add('locked');
-          icon.textContent = '×';
-        } else if (c.stage === 'open' || c.stage === 'extracted') {
-          icon.classList.add('open');
-          icon.textContent = '!';
-        } else {
-          icon.textContent = '○';
-        }
-
-        const label = document.createElement('span');
-        label.textContent = c.name;
-        left.append(icon, label);
-
-        const right = document.createElement('span');
-        right.className = 'pc-stars';
-        if (c.done) {
-          right.textContent = '★'.repeat(c.stars || 0) + '☆'.repeat(3 - (c.stars || 0));
-        } else if (c.locked) {
-          right.textContent = 'Locked';
-          right.style.color = '#a8998c';
-        }
-
-        btn.append(left, right);
-        li.appendChild(btn);
-        patientList.appendChild(li);
-      }
+      const pill = $('streak-pill');
+      pill.hidden = streak < 2;
+      if (streak >= 2) pill.textContent = `${streak} clean · ×${1 + Math.min(3, streak - 1) * 0.25}`;
     },
     setMuted(muted) {
-      mute.textContent = muted ? 'Muted' : 'Sound';
-      mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      $('mute').textContent = muted ? 'Muted' : 'Sound';
+      $('mute').setAttribute('aria-pressed', String(muted));
     },
-    setZoomVisible(show) { zoomout.hidden = !show; },
+    setZoomVisible(show) { $('zoomout').hidden = !show; },
     setHintVisible(show) { hint.hidden = !show; },
     showTooltip(text, x, y) {
+      if (tooltip.textContent !== text) tooltip.textContent = text;
       tooltip.hidden = false;
-      tooltip.textContent = text;
       tooltip.style.left = `${x}px`;
       tooltip.style.top = `${y}px`;
     },
     hideTooltip() { tooltip.hidden = true; },
-    showStamp(cavity, meta = {}) {
-      stampPart.textContent = cavity.name;
-      stampAilment.textContent = cavity.ailment;
-      stampStars.innerHTML = starsMarkup(meta.stars ?? cavity.stars ?? 0);
-      stampDx.textContent = `Diagnosis: ${cavity.diagnosis}`;
-      if (meta.streak >= 2) {
-        stampBonus.textContent = `Clean Streak x${meta.streakMult.toFixed(2).replace(/\.00$/, '')} · +${meta.pts}`;
-        stampBonus.hidden = false;
-      } else if (meta.pts) {
-        stampBonus.textContent = `+${meta.pts} pts`;
-        stampBonus.hidden = false;
-      } else {
-        stampBonus.hidden = true;
-      }
-      stamp.hidden = false;
-      stamp.style.animation = 'none';
-      void stamp.offsetWidth;
-      stamp.style.animation = '';
-    },
     hideStamp() { stamp.hidden = true; },
-    showChart(data) {
-      patientChart.hidden = true;
-      stepper.hidden = true;
-      coachHint.hidden = true;
-      chartDiff.textContent = data.difficulty || 'Doctor';
-      chartHeadline.textContent = data.headline;
-      chartSub.textContent = data.sub;
-      chartSeal.hidden = true;
-      chartSeal.classList.toggle('fail', !data.won);
-      chartGrade.textContent = data.rankGrade || '—';
-
-      chartList.replaceChildren();
-      const rowEls = [];
-      for (const row of data.rows) {
-        const li = document.createElement('li');
-        if (!row.done) li.className = 'pending';
-        const left = document.createElement('span');
-        const mark = document.createElement('span');
-        mark.className = 'mark';
-        mark.textContent = row.done ? '✓' : '–';
-        left.append(mark, document.createTextNode(`${row.name} — ${row.ailment}`));
-
-        const right = document.createElement('span');
-        right.className = 'row-right';
-        if (row.done) {
-          const starsEl = document.createElement('span');
-          starsEl.className = 'row-stars';
-          starsEl.textContent = '★'.repeat(row.stars || 0) + '☆'.repeat(3 - (row.stars || 0));
-          const ptsEl = document.createElement('span');
-          ptsEl.textContent = String(row.points);
-          right.append(starsEl, ptsEl);
-        }
-        li.append(left, right);
-        chartList.appendChild(li);
-        rowEls.push(li);
-      }
-
-      chartStats.replaceChildren();
-      let totalDd = null;
-      for (const [label, value] of data.stats) {
-        const dt = document.createElement('dt');
-        dt.textContent = label;
-        const dd = document.createElement('dd');
-        if (label === 'Total') {
-          dd.textContent = '0';
-          totalDd = dd;
-        } else {
-          dd.textContent = value;
-        }
-        chartStats.append(dt, dd);
-      }
-      chartRank.textContent = '';
-      chart.hidden = false;
-      $('again').focus();
-
-      // Stagger row reveals, count up final total, then slam the rank stamp
-      rowEls.forEach((li, i) => {
-        setTimeout(() => li.classList.add('shown'), 70 + i * 75);
-      });
-
-      const finalTotal = Number(data.total) || 0;
-      const countStart = 70 + rowEls.length * 75;
-      setTimeout(() => {
-        const t0 = performance.now();
-        const dur = 520;
-        function tickTotal(now) {
-          const u = Math.min(1, (now - t0) / dur);
-          const eased = 1 - Math.pow(1 - u, 3);
-          if (totalDd) totalDd.textContent = Math.round(finalTotal * eased).toLocaleString();
-          if (u < 1) requestAnimationFrame(tickTotal);
-          else {
-            chartRank.textContent = data.rank;
-            chartSeal.hidden = false;
-            chartSeal.style.animation = 'none';
-            void chartSeal.offsetWidth;
-            chartSeal.style.animation = '';
-          }
-        }
-        requestAnimationFrame(tickTotal);
-      }, countStart);
-    },
     hideChart() {
       chart.hidden = true;
-      patientChart.hidden = !chartOpen;
+      play.hidden = !title.hidden;
     },
   };
 }
 
 export function readRecords(diffId = DEFAULT_DIFFICULTY) {
   try {
-    const raw = localStorage.getItem(RECORD_PREFIX + diffId);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        best: Number(parsed.best) || 0,
-        fastest: Number(parsed.fastest) || 0,
-        stars: Number(parsed.stars) || 0,
-      };
-    }
-    if (diffId === 'doctor') {
-      return {
-        best: Number(localStorage.getItem(BEST_KEY)) || 0,
-        fastest: Number(localStorage.getItem(FAST_KEY)) || 0,
-        stars: 0,
-      };
-    }
-    return { best: 0, fastest: 0, stars: 0 };
+    const record = JSON.parse(localStorage.getItem(RECORD_PREFIX + diffId));
+    return {
+      best: Number(record?.best) || 0,
+      fastest: Number(record?.fastest) || 0,
+      stars: Number(record?.stars) || 0,
+    };
   } catch {
     return { best: 0, fastest: 0, stars: 0 };
   }
@@ -490,8 +410,8 @@ export function formatClock(seconds) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
-export function rankFor(total) {
-  if (total >= 15000) return { grade: 'S', title: 'Chief of Psychosomatic Medicine' };
+export function rankFor(total, coverUsed = false) {
+  if (!coverUsed && total >= 17000) return { grade: 'S', title: 'Chief of Psychosomatic Medicine' };
   if (total >= 11500) return { grade: 'A', title: 'Board Certified' };
   if (total >= 8000) return { grade: 'B', title: 'Shaky Intern' };
   return { grade: 'C', title: 'WebMD Graduate' };

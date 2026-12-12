@@ -9,7 +9,8 @@ import {
   toLocal,
   traceCut,
   traceStitch,
-  cancelCut,
+  chooseRoute,
+  resetProcedure,
   finishCut,
   finishExtract,
   finishStitch,
@@ -30,7 +31,8 @@ import {
   PART_PAR,
   getDifficulty,
 } from './config.js';
-import { stepPieceWithTwist, isSilentWarning } from './twists.js';
+import { beginAction, moveAction, endAction, advanceHazards } from './twists.js';
+import { stepFor, hintFor, updateAvailability, awardsFor } from './procedures.js';
 
 const canvas = document.getElementById('c');
 const view = createScene(canvas);
@@ -69,6 +71,9 @@ let timeUsed = 0;
 let running = false;
 let won = false;
 let headUnlocked = false;
+let pending = null;
+let coverUsed = false;
+let incident = '';
 let holding = false;
 let grabOffsetX = 0;
 let grabOffsetY = 0;
@@ -79,7 +84,6 @@ let stampT = 0;
 let finaleT = 0;
 let dramaT = 0;
 let endTimer = 0;
-let endKind = '';
 let flip = null;
 let warned = 0;
 let toolArmed = false;
@@ -91,6 +95,13 @@ let lastStitchLocal = { x: 0, y: 0, valid: false };
 ui.onStart(startGame);
 ui.onAgain(playAgain);
 ui.onZoom(zoomOut);
+ui.onRecovery(recover);
+ui.onSkip(skipBeat);
+ui.onRoute(route => {
+  if (paused || state !== 'operate' || stepFor(active) !== 'choose') return;
+  chooseRoute(active, route, difficulty);
+  syncPhase();
+});
 ui.onMute(() => ui.setMuted(audio.toggleMute()));
 if (ui.onDifficulty) {
   ui.onDifficulty((id) => {
@@ -112,6 +123,16 @@ if (ui.onChartPick) ui.onChartPick((id) => {
 canvas.addEventListener('pointerdown', onPointerDown);
 window.addEventListener('pointermove', onPointerMove);
 window.addEventListener('pointerup', onPointerUp);
+window.addEventListener('pointercancel', onPointerUp);
+window.addEventListener('resize', () => {
+  if (active && (state === 'operate' || state === 'move')) {
+    const framed = frameOf(active);
+    view.snap(framed.cam, framed.look);
+  }
+});
+window.addEventListener('blur', () => {
+  if (state === 'operate') setPaused(true);
+});
 window.addEventListener('keydown', onKey);
 
 parkTweezers();
@@ -136,6 +157,12 @@ function returnToTitle() {
   active = null;
   holding = false;
   pointerDown = false;
+  flip = null;
+  kieran.group.rotation.z = 0;
+  kieran.group.position.y = 0.3;
+  ui.setRoutes(null);
+  ui.setRecovery(null);
+  ui.setFinale(false);
   audio.setProximity(0);
   audio.setCutSpeed(0);
   audio.setStitchSpeed(0);
@@ -154,15 +181,17 @@ function returnToTitle() {
 }
 
 function setPaused(next) {
-  if (state === 'title' || state === 'chart' || state === 'ending' || state === 'finale') return;
+  if (!running || won) return;
   paused = Boolean(next);
   if (paused) {
+    onPointerUp();
+    ui.setRoutes(null);
     audio.setProximity(0);
     audio.setCutSpeed(0);
     audio.setStitchSpeed(0);
     canvas.style.cursor = 'default';
   } else if (state === 'operate') {
-    canvas.style.cursor = 'none';
+    syncPhase();
   }
   if (ui.setPaused) ui.setPaused(paused);
 }
@@ -181,6 +210,13 @@ function freshRound() {
   running = true;
   won = false;
   headUnlocked = false;
+  pending = null;
+  coverUsed = false;
+  incident = '';
+  ui.setCoverUsed(false);
+  ui.setRecovery(null);
+  ui.setFinale(false);
+  ui.setRoutes(null);
   holding = false;
   active = null;
   pointerDown = false;
@@ -188,7 +224,6 @@ function freshRound() {
   finaleT = 0;
   dramaT = 0;
   endTimer = 0;
-  endKind = '';
   flip = null;
   warned = 0;
   phaseLatched = false;
@@ -197,6 +232,7 @@ function freshRound() {
   kieran.setStress(0);
   hitStopT = 0;
   cavities.reset(difficulty);
+  updateAvailability(cavities.list, pending, headUnlocked);
   fx.reset();
   view.setDrama(false);
   view.snap(view.overviewPos, view.overviewTarget);
@@ -238,15 +274,12 @@ function frame(now) {
   const dt = rawDt;
   elapsed += dt;
 
-  if (running && !won && state !== 'chart' && state !== 'title' && state !== 'ending') {
+  if (running && state === 'operate' && active && !active.done) {
     timeUsed += dt;
-    if (state === 'operate' && active && !active.done) {
-      active.partTime += dt;
+    active.partTime += dt;
+    if (active.stage !== 'closed' && active.id !== 'tongue') {
+      addBlood(difficulty.openDrip * dt, false, 'The wound stayed open too long.');
     }
-    const openWounds = cavities.list.filter((cavity) => (
-      cavity.stage === 'open' || cavity.stage === 'extracted'
-    )).length;
-    if (openWounds > 0) addBlood(openWounds * difficulty.openDrip * dt, false);
   }
 
   updateFlip(dt);
@@ -260,11 +293,13 @@ function frame(now) {
     syncPhase();
     ui.setZoomVisible(true);
     ui.setHintVisible(true);
-    canvas.style.cursor = 'none';
   }
 
-  if (state === 'operate') driveTool(dt);
-  else {
+  if (state === 'operate') {
+    advanceHazards(active, dt, difficulty.twistStrength, audio);
+    if (active.stage === 'open') ui.setHint(hintFor(active));
+    driveTool(dt);
+  } else {
     warned = 0;
     audio.setCutSpeed(0);
     audio.setStitchSpeed(0);
@@ -274,23 +309,21 @@ function frame(now) {
   kieran.setWince(state === 'operate' ? warned : 0);
   kieran.setStress(blood / BLOOD_MAX);
   kieran.update(dt, faceTarget);
-  cavities.update(dt, elapsed, difficulty.twistStrength, {
-    onKickWarn: () => audio.kickWarn(),
-    onKickThump: () => {
-      audio.kickThump();
-      view.addShake(0.42);
-    },
-  });
+  cavities.update(dt, elapsed);
   const faceUp = Math.abs(kieran.group.rotation.z) < 1.2;
+  const overview = state === 'overview' || state === 'drama';
+  for (const c of cavities.list) {
+    c.group.visible = overview ? ((!c.locked && !c.done) || c.id === 'head') :
+      c === active && ['move', 'operate', 'recovery', 'ending'].includes(state);
+  }
   for (const marker of cavities.flipMarkers) {
     const cavity = cavities.list.find((item) => item.id === marker.id);
-    marker.group.visible = !cavity.done && faceUp;
+    marker.group.visible = overview && !cavity.done && !cavity.locked && faceUp;
   }
   tweezers.update(dt);
   fx.update(dt);
   const activeRun = running && !won && state !== 'chart' && state !== 'title' && state !== 'ending';
-  const muteProx = isSilentWarning(active);
-  const audProx = state === 'operate' && !muteProx ? warned : 0;
+  const audProx = state === 'operate' ? warned : 0;
   audio.update(dt, audProx, blood, activeRun);
   audio.setProximity(audProx);
 
@@ -316,6 +349,7 @@ function frame(now) {
 }
 
 function onPointerMove(event) {
+  if (paused || event.isPrimary === false) return;
   const rect = canvas.getBoundingClientRect();
   ndc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   ndc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -323,7 +357,10 @@ function onPointerMove(event) {
 }
 
 function onPointerDown(event) {
-  if (event.button !== 0) return;
+  if (paused || event.button !== 0 || !event.isPrimary) return;
+  if (state === 'stamp' || state === 'finale') return skipBeat();
+  if (state !== 'overview' && state !== 'operate') return;
+  if (state === 'operate' && stepFor(active) === 'choose') return;
   onPointerMove(event);
   pointerDown = true;
   try { canvas.setPointerCapture(event.pointerId); } catch { /* already released */ }
@@ -335,17 +372,34 @@ function onPointerDown(event) {
   }
 
   if (state === 'operate' && active) {
-    if (active.stage === 'open') tryGrab();
-    else holding = true;
+    if (active.stage !== 'open') holding = true;
+    else if (stepFor(active) === 'extract') tryGrab();
+    else if (aimTweezers()) {
+      holding = beginAction(active, toLocal(active, cursorHit, localHit), audio);
+      tweezers.setPinched(holding);
+    }
   }
 }
 
-function onPointerUp() {
+function onPointerUp(event) {
+  if (event?.isPrimary === false) return;
+  // Touch devices can coalesce the last move into pointerup. Test that final
+  // position before dropping the piece or releasing the thread.
+  if (event?.type === 'pointerup' && holding && !paused && state === 'operate') {
+    onPointerMove(event);
+    driveTool(0);
+  }
   pointerDown = false;
+  phaseLatched = false;
   if (holding) releaseHold();
 }
 
 function onKey(event) {
+  if (!paused && ['stamp', 'finale'].includes(state) && ['Escape', 'Enter', ' '].includes(event.key)) {
+    event.preventDefault();
+    if (!event.repeat) skipBeat();
+    return;
+  }
   if (event.key === 'p' || event.key === 'P') {
     if (state !== 'title' && state !== 'chart') togglePause();
     return;
@@ -364,19 +418,18 @@ function onKey(event) {
 
 function pickCavity() {
   raycaster.setFromCamera(ndc, view.camera);
-  const hits = raycaster.intersectObjects(cavities.hits, false);
-  if (!hits.length) return null;
-  const id = hits[0].object.userData.cavityId;
-  return cavities.list.find((cavity) => cavity.id === id) || null;
+  for (const { object } of raycaster.intersectObjects(cavities.hits, false)) {
+    const c = cavities.list.find(item => item.id === object.userData.cavityId);
+    if (c && !c.done && !c.locked) return c;
+  }
+  return null;
 }
 
 function openCavity(cavity) {
-  if (cavity.done) return;
-  if (cavity.locked) {
-    cavities.rattleHead();
-    audio.clunk();
-    return;
-  }
+  if (paused || state !== 'overview' || cavity.done || cavity.locked) return;
+  pending = cavity;
+  updateAvailability(cavities.list, pending, headUnlocked);
+  ui.updatePatientChart(cavities.list, cavity.id);
   const flipsOver = cavities.flipMarkers.some((marker) => marker.id === cavity.id);
   if (flipsOver && kieran.group.rotation.z < 1) {
     active = cavity;
@@ -403,9 +456,9 @@ function zoomTo(cavity) {
 }
 
 function zoomOut() {
-  if (state !== 'operate' && state !== 'move') return;
-  releaseHold();
-  if (active && active.stage === 'closed') cancelCut(active);
+  if (paused || (state !== 'operate' && state !== 'move')) return;
+  onPointerUp();
+  ui.setRoutes(null);
   ui.setZoomVisible(false);
   ui.setHintVisible(false);
   warned = 0;
@@ -422,7 +475,8 @@ function enterOverview() {
   ui.setZoomVisible(false);
   ui.setHintVisible(false);
   if (ui.setStep) ui.setStep(null);
-  if (ui.updatePatientChart) ui.updatePatientChart(cavities.list, null);
+  updateAvailability(cavities.list, pending, headUnlocked);
+  ui.updatePatientChart(cavities.list, null);
   state = 'overview';
   const bodyDone = cavities.list.filter((cavity) => cavity.id !== 'head' && cavity.done).length;
   if (!headUnlocked && bodyDone === 7 && cavities.isHeadLocked()) startDrama();
@@ -470,6 +524,9 @@ function tryGrab() {
     return;
   }
   holding = true;
+  const s = active.twistState;
+  s.grabs++;
+  s.firstWave ??= s.waveIndex;
   grabOffsetX = active.pieceX - local.x;
   grabOffsetY = active.pieceY - local.y;
   active.prevPieceX = active.pieceX;
@@ -489,6 +546,8 @@ function releaseHold() {
   if (active && active.carrying) {
     active.carrying = false;
     active.returning = true;
+  } else if (active?.stage === 'open') {
+    endAction(active, audio);
   }
 }
 
@@ -503,31 +562,25 @@ function holdToolAt(x, y) {
 }
 
 function holdTweezersAtPocket() {
-  holdToolAt(active.pocket.x, active.pocket.y);
+  holdToolAt(active.pieceX, active.pieceY);
 }
 
 function syncPhase() {
   phaseLatched = pointerDown;
+  toolArmed = false;
+  lastCutLocal.valid = lastStitchLocal.valid = false;
   if (!active) {
     tweezers.setTool('tweezers');
     if (ui.setStep) ui.setStep(null);
     return;
   }
-  if (ui.updatePatientChart) ui.updatePatientChart(cavities.list, active.id);
-  if (active.stage === 'closed') {
-    tweezers.setTool('scalpel');
-    if (ui.setStep) ui.setStep('cut', active);
-    ui.setHint('Hold at either glowing ring and follow the line. Esc backs out.');
-  } else if (active.stage === 'extracted') {
-    tweezers.setTool('needle');
-    if (ui.setStep) ui.setStep('stitch', active);
-    ui.setHint('Zigzag across the glowing dots to close the wound.');
-  } else {
-    tweezers.setTool('tweezers');
-    if (ui.setStep) ui.setStep('extract', active);
-    const twistNote = active.twist && active.twist.hint ? ` ${active.twist.hint}` : '';
-    ui.setHint(`Hold to grab and ease into the tray.${twistNote}`);
-  }
+  const step = stepFor(active);
+  ui.updatePatientChart(cavities.list, active.id);
+  ui.setRoutes(step === 'choose' ? active : null);
+  ui.setStep(step, active);
+  ui.setHint(hintFor(active));
+  canvas.style.cursor = step === 'choose' ? 'default' : 'none';
+  tweezers.setTool(({ cut: 'scalpel', stitch: 'needle' })[step] || 'tweezers');
 }
 
 function cavityWorldPoint(cavity, lx, ly, outPos = fxWorld, outNorm = fxNormal) {
@@ -541,6 +594,8 @@ function cavityWorldPoint(cavity, lx, ly, outPos = fxWorld, outNorm = fxNormal) 
 
 function driveTool(dt) {
   if (!active) return;
+  const step = stepFor(active);
+  if (step === 'choose') return parkTweezers();
   if (active.stage === 'closed') {
     audio.setStitchSpeed(0);
     driveCut(dt);
@@ -550,13 +605,27 @@ function driveTool(dt) {
   } else {
     audio.setCutSpeed(0);
     audio.setStitchSpeed(0);
-    driveTweezers(dt);
+    if (step === 'extract') driveTweezers();
+    else {
+      if (!toolArmed) {
+        const p = active.challenge, s = active.twistState;
+        const start = p.points?.[s.loopIndex] ?? p.band?.position ?? s.flower;
+        return holdToolAt(start.x, start.y);
+      }
+      if (!aimTweezers() || !holding || phaseLatched) return;
+      if (!moveAction(active, toLocal(active, cursorHit, localHit), dt, audio)) return;
+      holding = false;
+      tweezers.setPinched(false);
+      if (step === 'untie') return onStitched();
+      if (step === 'compress') finishExtract(active);
+      syncPhase();
+    }
   }
 }
 
 function driveCut(dt) {
   if (!toolArmed) {
-    const start = active.guide[0];
+    const start = active.cutDir ? active.cutFrontMarker.position : active.guide[0];
     holdToolAt(start.x, start.y);
     warned = 0;
     audio.setCutSpeed(0);
@@ -593,6 +662,7 @@ function driveCut(dt) {
     holding = false;
     audio.setCutSpeed(0);
     finishCut(active);
+    advanceHazards(active, 0, difficulty.twistStrength, audio);
     audio.snip();
     cavityWorldPoint(active, active.pocket.x, active.pocket.y);
     fx.bloodBeads(fxWorld, fxNormal, 8);
@@ -601,7 +671,8 @@ function driveCut(dt) {
 }
 
 function driveStitch(dt) {
-  const knot = active.knotPts[Math.min(active.stitchIndex, active.knotPts.length - 1)];
+  const idx = active.stitchDir === -1 ? active.knotPts.length - 1 - active.stitchIndex : active.stitchIndex;
+  const knot = active.knotPts[idx];
   if (!toolArmed) {
     holdToolAt(knot.x, knot.y);
     warned = 0;
@@ -662,7 +733,7 @@ function aimTweezers() {
   return true;
 }
 
-function driveTweezers(dt) {
+function driveTweezers() {
   if (!active) return;
   if (!toolArmed) {
     holdTweezersAtPocket();
@@ -680,17 +751,10 @@ function driveTweezers(dt) {
     const local = toLocal(active, cursorHit, localHit);
     const desiredX = local.x + grabOffsetX;
     const desiredY = local.y + grabOffsetY;
-    const next = stepPieceWithTwist(
-      active,
-      desiredX,
-      desiredY,
-      dt,
-      elapsed,
-      difficulty.twistStrength,
-      MAX_STEP_PER_FRAME
-    );
-    active.pieceX = next.x;
-    active.pieceY = next.y;
+    const dx = desiredX - prevX, dy = desiredY - prevY;
+    const fraction = Math.min(1, MAX_STEP_PER_FRAME / (Math.hypot(dx, dy) || 1));
+    active.pieceX += dx * fraction;
+    active.pieceY += dy * fraction;
   }
 
   if (active.cooldown > 0 || active.done) {
@@ -743,8 +807,8 @@ function onNick() {
   fx.triggerRedFlash(0.28);
   cavityWorldPoint(active, localHit.x, localHit.y);
   fx.bloodBeads(fxWorld, fxNormal, 11);
-  fx.spawnPopup(`NICK -${difficulty.nickBlood}`, fxWorld, 'bad');
-  addBlood(difficulty.nickBlood, true);
+  fx.spawnPopup(`+${difficulty.nickBlood}% LOSS`, fxWorld, 'bad');
+  addBlood(difficulty.nickBlood, true, 'The scalpel strayed from the line.');
 }
 
 function onBuzz(spark) {
@@ -771,16 +835,22 @@ function onBuzz(spark) {
   cavityWorldPoint(active, hitPt.x, hitPt.y);
   fx.sparks(fxWorld, fxNormal, 22);
   fx.bloodBeads(fxWorld, fxNormal, 14);
-  fx.spawnPopup(`BUZZ! -${difficulty.metalBlood}`, fxWorld, 'bad');
-  addBlood(difficulty.metalBlood, true);
+  const s = active.twistState;
+  if (active.id === 'head' && s.down) s.rejected = true;
+  if (active.id === 'stomach' && s.striking) s.hiccups++;
+  fx.spawnPopup(`+${difficulty.metalBlood}% LOSS`, fxWorld, 'bad');
+  addBlood(difficulty.metalBlood, true, s.striking ? s.incident : 'The tweezers or exhibit touched metal.');
 }
 
-function addBlood(amount, flash) {
+function addBlood(amount, flash, reason) {
   if (!running || blood >= BLOOD_MAX) return;
   blood = Math.min(BLOOD_MAX, blood + amount);
   ui.setBlood(blood);
   if (flash) ui.flashBlood();
-  if (blood >= BLOOD_MAX) fail('blood');
+  if (blood >= BLOOD_MAX) {
+    incident = `${active.name}: ${reason}`;
+    fail();
+  }
 }
 
 function onExtract() {
@@ -796,11 +866,12 @@ function onExtract() {
   audio.setProximity(0);
   cavityWorldPoint(cavity, cavity.pieceX, cavity.pieceY);
   fx.extractSparkles(fxWorld, fxNormal, 20);
-  fx.flyToTray(cavity.piece, fxWorld, () => audio.clink());
+  fx.flyToTray(cavity.piece, fxWorld, () => cavity.id === 'foot' ? audio.thud() : audio.clink(), cavity.id);
   fx.spawnPopup('EXTRACTED!', fxWorld, 'good');
   cavity.stowed = true;
   finishExtract(cavity);
   audio.snip();
+  if (!cavity.proc.steps.includes('stitch')) return onStitched();
   syncPhase();
 }
 
@@ -813,13 +884,12 @@ function onStitched() {
   warned = 0;
   cavity.warn = 0;
 
-  // Evaluate 3 stars: no wall hits, no nicks, under par time
+  pending = null;
+  onPointerUp();
   const par = (PART_PAR[cavity.id] || 18) * difficulty.parMult;
-  const starHits = cavity.partHits === 0 ? 1 : 0;
-  const starNicks = cavity.partNicks === 0 ? 1 : 0;
-  const starPar = cavity.partTime <= par ? 1 : 0;
-  cavity.stars = starHits + starNicks + starPar;
-  const clean = cavity.partHits === 0 && cavity.partNicks === 0;
+  cavity.awards = awardsFor(cavity, par);
+  cavity.stars = cavity.awards.filter(Boolean).length;
+  const clean = cavity.awards[0];
   if (clean) {
     cleanStreak += 1;
     bestStreak = Math.max(bestStreak, cleanStreak);
@@ -840,17 +910,25 @@ function onStitched() {
   const label = cleanStreak >= 2 ? `+${pts} (x${streakMult.toFixed(2).replace(/\.00$/, '')})` : `+${pts}`;
   fx.spawnPopup(label, fxWorld, 'gold');
 
+  parkTweezers();
+  view.pullBack();
+  audio.stamp();
   ui.showStamp(cavity, { stars: cavity.stars, streak: cleanStreak, streakMult, pts });
   ui.setZoomVisible(false);
   ui.setHintVisible(false);
   if (ui.setStep) ui.setStep(null);
   if (ui.setStreak) ui.setStreak(cleanStreak);
-  if (ui.updatePatientChart) ui.updatePatientChart(cavities.list, null);
   ui.setScore(score);
   ui.setCleared(cavities.list.filter((item) => item.done).length);
   if (cavity.id === 'head') won = true;
   state = 'stamp';
   stampT = 0;
+}
+
+function skipBeat() {
+  if (paused) return;
+  if (state === 'stamp') updateStamp(STAMP_TIME);
+  else if (state === 'finale') updateFinale(FINALE_TIME);
 }
 
 function updateStamp(dt) {
@@ -869,6 +947,8 @@ function updateStamp(dt) {
 }
 
 function beginFinale() {
+  ui.hideStamp();
+  ui.setFinale(true);
   state = 'finale';
   finaleT = 0;
   if (active) active.stowed = true;
@@ -882,7 +962,7 @@ function updateFinale(dt) {
   if (state !== 'finale') return;
   finaleT += dt;
   if (finaleT < FINALE_TIME) return;
-  ui.hideStamp();
+  ui.setFinale(false);
   showChart(winPayload());
 }
 
@@ -899,23 +979,47 @@ function updateDrama(dt) {
   if (dramaT > 0.4) cavities.unlockHead();
   if (dramaT > 2.4) {
     headUnlocked = true;
+    updateAvailability(cavities.list, null, true);
+    ui.updatePatientChart(cavities.list, null);
     view.setDrama(false);
     state = 'overview';
   }
 }
 
-function fail(kind) {
+function recover(retry) {
+  if (state !== 'recovery') return;
+  ui.setRecovery(null);
+  if (!retry) {
+    state = 'ending';
+    return;
+  }
+  coverUsed = true;
+  cleanStreak = 0;
+  blood = BLOOD_MAX / 2;
+  ui.setBlood(blood);
+  ui.setCoverUsed(true);
+  ui.setStreak(0);
+  fx.removeExhibit(active.id);
+  resetProcedure(active, true);
+  running = true;
+  hitStopT = 0;
+  zoomTo(active);
+}
+
+function fail() {
   if (won || state === 'chart' || state === 'ending') return;
   running = false;
   flip = null;
-  holding = false;
+  onPointerUp();
   tweezers.setPinched(false);
   warned = 0;
   audio.setProximity(0);
   audio.buzz();
-  endKind = kind;
   endTimer = 0;
-  state = 'ending';
+  state = coverUsed ? 'ending' : 'recovery';
+  ui.setStep(null);
+  ui.setRoutes(null);
+  if (!coverUsed) ui.setRecovery(active, incident);
   ui.setZoomVisible(false);
   ui.setHintVisible(false);
 }
@@ -940,19 +1044,19 @@ function showChart(payload) {
 }
 
 function winPayload() {
-  const timeBonus = Math.max(0, Math.round((PAR_SECONDS - timeUsed) * 100));
+  const timeBonus = Math.max(0, Math.round((PAR_SECONDS - timeUsed / difficulty.parMult) * 50));
   const vial = Math.round(Math.max(0, BLOOD_MAX - blood) * 50);
   const totalStars = cavities.list.reduce((sum, c) => sum + (c.stars || 0), 0);
   const starBonus = totalStars * 150;
   const total = score + timeBonus + vial + starBonus;
-  const rank = rankFor(total);
+  const rank = rankFor(total, coverUsed);
   saveWin(difficulty.id, total, timeUsed * 1000, totalStars);
   ui.paintRecords(difficulty.id);
   return {
     won: true,
     difficulty: difficulty.label,
-    headline: 'PATIENT CURED!',
-    sub: 'Official Diagnosis: It Was All In His Head.',
+    headline: 'Fit to disagree.',
+    sub: 'Both opinions are in Kieran’s handwriting.' + (coverUsed ? ' Cover-up filed. Grade capped at A.' : ''),
     rows: chartRows(),
     stats: [
       ['Difficulty', difficulty.label],
@@ -977,8 +1081,8 @@ function bleedPayload() {
   return {
     won: false,
     difficulty: difficulty.label,
-    headline: 'BLED OUT!',
-    sub: 'Kieran is heading straight to WebMD.',
+    headline: 'Incident report',
+    sub: `${incident} ${coverUsed ? 'Emergency cover already used.' : 'Cover-up declined.'}`,
     rows: chartRows(),
     stats: [
       ['Difficulty', difficulty.label],
@@ -1001,6 +1105,10 @@ function chartRows() {
     id: cavity.id,
     name: cavity.name,
     ailment: cavity.ailment,
+    finding: cavity.proc.finding,
+    objection: cavity.proc.objection,
+    objective: cavity.proc.objective,
+    awards: cavity.awards,
     points: cavity.earnedPoints || cavity.points,
     done: cavity.done,
     stars: cavity.stars || 0,
@@ -1028,9 +1136,7 @@ function updateHover() {
   hoverPoint.project(view.camera);
   const x = (hoverPoint.x * 0.5 + 0.5) * window.innerWidth;
   const y = (-hoverPoint.y * 0.5 + 0.5) * window.innerHeight;
-  let label = cavity.name;
-  if (cavity.locked) label = 'Head — Locked';
-  else if (cavity.stage === 'open' || cavity.stage === 'extracted') label = `${cavity.name} — Open`;
+  const label = `${cavity.resume ? 'Resume: ' : ''}${cavity.name} — ${cavity.ailment}`;
   ui.showTooltip(label, x, y);
 }
 
@@ -1045,6 +1151,9 @@ window.__wwwk = {
     timeUsed,
     activeId: active ? active.id : null,
     activeStage: active ? active.stage : null,
+    step: active && !active.done ? stepFor(active) : null,
+    coverUsed,
+    holding,
   }),
   setDifficulty: (id) => {
     difficulty = getDifficulty(id);

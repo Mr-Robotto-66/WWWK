@@ -10,12 +10,12 @@ import {
   getDifficulty,
 } from './config.js';
 import {
-  initTwistState,
   resetTwistState,
-  buildGateVisual,
-  updateTwistEnvironment,
+  buildChallenge,
+  presentChallenge,
   extraWallSegments,
 } from './twists.js';
+import { procedures } from './procedures.js';
 
 const DEFS = [
   {
@@ -27,13 +27,13 @@ const DEFS = [
     points: 400,
     piece: 'earplug',
     pieceRadius: 0.02,
-    position: [0.2, 0.3, 1.0],
+    position: [0.2, 0.38, 1.0],
     normal: [0.15, 1, 0],
     exit: [1, 0, 0],
     camDist: 0.58,
-    pts: [[0, -0.07], [0, 0], [0, 0.07]],
-    altPts: [[0, -0.07], [0.015, 0], [0, 0.07]],
-    widths: [0.055, 0.048, 0.04],
+    pts: [[0, -0.115], [0, 0], [0, 0.105]],
+    altPts: [[0, -0.115], [0.015, 0], [0, 0.105]],
+    widths: [0.058, 0.054, 0.048],
     trayHalf: 0.055,
     trayDepth: 0.06,
   },
@@ -46,7 +46,7 @@ const DEFS = [
     points: 500,
     piece: 'bow',
     pieceRadius: 0.02,
-    position: [0, 0.3, 0.86],
+    position: [0, 0.39, 0.86],
     normal: [0, 1, 0],
     exit: [1, 0, 0],
     camDist: 0.56,
@@ -69,9 +69,9 @@ const DEFS = [
     normal: [0, -1, 0],
     exit: [-1, 0, 0],
     camDist: 0.7,
-    pts: [[0, -0.09], [0.015, -0.01], [0, 0.07]],
-    altPts: [[0, -0.09], [-0.02, 0.005], [0, 0.07]],
-    widths: [0.07, 0.055, 0.042],
+    pts: [[0, -0.085], [0.028, -0.01], [0, 0.07]],
+    altPts: [[-0.018, -0.13], [0.04, -0.004], [0, 0.115]],
+    widths: [0.057, 0.044, 0.042],
     trayHalf: 0.06,
     trayDepth: 0.07,
   },
@@ -88,9 +88,8 @@ const DEFS = [
     normal: [0, -1, 0],
     exit: [1, 0, 0],
     camDist: 0.72,
-    pts: [[0.03, -0.09], [0.035, 0], [-0.03, 0.07], [0.01, 0.13]],
-    altPts: [[-0.025, -0.09], [0.03, -0.015], [-0.025, 0.065], [0.015, 0.13]],
-    widths: [0.064, 0.056, 0.05, 0.048],
+    pts: [[0, -0.11], [0, 0], [0, 0.13]],
+    widths: [0.064, 0.063, 0.058],
     trayHalf: 0.06,
     trayDepth: 0.07,
   },
@@ -107,8 +106,8 @@ const DEFS = [
     normal: [0, 1, 0],
     exit: [1, 0, 0],
     camDist: 0.72,
-    pts: [[0, -0.09], [0, 0], [0, 0.08]],
-    altPts: [[-0.018, -0.09], [0.022, -0.005], [0, 0.08]],
+    pts: [[0, -0.132], [0, 0], [0, 0.11]],
+    altPts: [[-0.018, -0.132], [0.015, 0], [0, 0.11]],
     widths: [0.075, 0.062, 0.048],
     trayHalf: 0.065,
     trayDepth: 0.07,
@@ -141,13 +140,12 @@ const DEFS = [
     points: 1000,
     piece: 'brick',
     pieceRadius: 0.02,
-    position: [-0.16, -0.02, -1.18],
+    position: [-0.16, 0.04, -1.18],
     normal: [0, 1, 0],
     exit: [0, 0, -1],
-    camDist: 0.58,
-    pts: [[0, -0.12], [0, 0], [0, 0.09]],
-    altPts: [[-0.014, -0.12], [0.016, -0.01], [0, 0.09]],
-    widths: [0.05, 0.044, 0.042],
+    camDist: 0.74,
+    pts: [[0, -0.14], [0, -0.063], [0, -0.012], [0, 0.045], [0, 0.12]],
+    widths: [0.056, 0.055, 0.055, 0.054, 0.05],
     trayHalf: 0.05,
     trayDepth: 0.055,
   },
@@ -160,18 +158,41 @@ const DEFS = [
     points: 1500,
     piece: 'thought',
     pieceRadius: 0.018,
-    position: [0, 0.3, 1.18],
+    position: [0, 0.412, 1.18],
     normal: [0, 1, 0.12],
     exit: [0, 0, 1],
-    camDist: 0.52,
-    pts: [[0.028, -0.09], [0.03, -0.02], [-0.02, 0.035], [0.02, 0.09]],
-    altPts: [[-0.026, -0.09], [-0.028, -0.02], [0.022, 0.035], [-0.018, 0.09]],
-    widths: [0.05, 0.044, 0.04, 0.04],
+    camDist: 0.79,
+    pts: [[0, -0.16], [0, -0.065], [0, 0], [0, 0.06], [0, 0.145]],
+    widths: [0.053, 0.048, 0.048, 0.048, 0.046],
     trayHalf: 0.048,
     trayDepth: 0.05,
     locked: true,
   },
 ];
+
+export function resetProcedure(c, retry = false) {
+  Object.assign(c, {
+    done: false, stage: c.id === 'tongue' ? 'open' : 'closed',
+    cutDist: 0, cutDir: 0, stitchIndex: 0, stitchDist: 0, stitchDir: 0,
+    openAmt: 0, stowed: false, returning: false, carrying: false,
+    cooldown: 0, warn: 0, flash: 0, startPulse: 0, sparkAt: null,
+    partHits: 0, partNicks: 0, partTime: retry ? c.partTime : 0,
+    stars: 0, earnedPoints: 0, awards: [], resume: retry,
+    route: retry ? c.route : null,
+    pieceX: c.pocket.x, pieceY: c.pocket.y,
+    prevPieceX: c.pocket.x, prevPieceY: c.pocket.y,
+  });
+  c.piece.visible = false;
+  resetTwistState(c);
+}
+
+export function chooseRoute(c, route, difficulty) {
+  const wide = route === 'wide';
+  c.route = route;
+  rebuildCavityGeometry(c, difficulty.channelScale * (wide ? 1.42 : 1),
+    c.mirror, wide ? c.def.altPts : c.def.pts);
+  resetTwistState(c);
+}
 
 export function createCavities(parent) {
   const list = [];
@@ -205,36 +226,11 @@ export function createCavities(parent) {
     unlockT = 0;
     const scale = diffConfig.channelScale || 1;
     for (const cavity of list) {
-      const useAlt = cavity.def.altPts && Math.random() < 0.5;
+      const useAlt = cavity.id !== 'shoulder' && cavity.def.altPts && Math.random() < 0.5;
       const mirror = cavity.id !== 'knee' && Math.random() < 0.5;
       rebuildCavityGeometry(cavity, scale, mirror, useAlt ? cavity.def.altPts : null);
-      resetTwistState(cavity);
-      cavity.done = false;
-      cavity.stage = 'closed';
-      cavity.cutDist = 0;
-      cavity.cutDir = 0;
-      cavity.stitchIndex = 0;
-      cavity.stitchDist = 0;
-      cavity.stitchDir = 0;
-      cavity.knotArmed = true;
-      cavity.openAmt = 0;
-      cavity.stowed = false;
-      cavity.returning = false;
-      cavity.cooldown = 0;
-      cavity.warn = 0;
-      cavity.flash = 0;
-      cavity.startPulse = 0;
-      cavity.carrying = false;
+      resetProcedure(cavity);
       cavity.locked = cavity.id === 'head';
-      cavity.partHits = 0;
-      cavity.partNicks = 0;
-      cavity.partTime = 0;
-      cavity.stars = 0;
-      cavity.pieceX = cavity.pocket.x;
-      cavity.pieceY = cavity.pocket.y;
-      cavity.prevPieceX = cavity.pocket.x;
-      cavity.prevPieceY = cavity.pocket.y;
-      cavity.piece.visible = false;
       if (cavity.lock) {
         cavity.lock.visible = true;
         cavity.lock.position.set(cavity.pocket.x, cavity.pocket.y, 0.078);
@@ -247,7 +243,7 @@ export function createCavities(parent) {
     }
   }
 
-  function update(dt, elapsed, twistStrength = 1, twistCallbacks = {}) {
+  function update(dt, elapsed) {
     if (rattle > 0 && head.lock) {
       rattle = Math.max(0, rattle - dt);
       head.lock.rotation.z = rattle > 0 ? Math.sin((0.4 - rattle) * 55) * 0.28 : 0;
@@ -271,7 +267,6 @@ export function createCavities(parent) {
       cavity.cooldown = Math.max(0, cavity.cooldown - dt);
       cavity.flash = Math.max(0, cavity.flash - dt * 1.6);
       cavity.startPulse = Math.max(0, (cavity.startPulse || 0) - dt * 2.5);
-      updateTwistEnvironment(cavity, dt, elapsed, twistStrength, twistCallbacks);
       if (cavity.returning && !cavity.carrying) {
         cavity.pieceX += (cavity.pocket.x - cavity.pieceX) * Math.min(1, dt * 8);
         cavity.pieceY += (cavity.pocket.y - cavity.pieceY) * Math.min(1, dt * 8);
@@ -285,6 +280,7 @@ export function createCavities(parent) {
       }
       cavity.piece.position.set(cavity.pieceX, cavity.pieceY, TOOL_PLANE_Z);
       presentCavity(cavity, dt, elapsed);
+      presentChallenge(cavity, elapsed);
       paintRim(cavity, elapsed);
       paintSparks(cavity, elapsed);
       cavity.trayMat.emissiveIntensity = cavity.carrying ? 0.85 : 0.26;
@@ -293,7 +289,7 @@ export function createCavities(parent) {
     const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(elapsed * 3));
     for (const marker of flipMarkers) {
       const cavity = list.find((item) => item.id === marker.id);
-      marker.group.visible = !cavity.done;
+      marker.group.visible = !cavity.done && !cavity.locked;
       marker.mat.emissiveIntensity = cavity.done ? 0 : 0.2 + pulse * 0.8;
     }
   }
@@ -390,12 +386,15 @@ export function frameOf(cavity) {
   cavity.group.getWorldQuaternion(quat);
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
   const tangent = new THREE.Vector3(0, 1, 0).applyQuaternion(quat);
+  // Leave a finger's margin outside both bow loops and the mirrored parking bays.
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const distance = Math.max(cavity.camDist, 0.46 / aspect, window.innerHeight < 650 ? 0.88 : 0);
   const look = pos.clone()
     .addScaledVector(normal, TOOL_PLANE_Z)
-    .addScaledVector(tangent, 0.045);
+    .addScaledVector(tangent, -0.008);
   const cam = pos.clone()
-    .addScaledVector(normal, cavity.camDist + TOOL_PLANE_Z)
-    .addScaledVector(tangent, -cavity.camDist * 0.24);
+    .addScaledVector(normal, distance + TOOL_PLANE_Z)
+    .addScaledVector(tangent, -distance * 0.24);
   return { cam, look, normal, pos };
 }
 
@@ -587,6 +586,7 @@ function buildCavity(def, hazard) {
 
   const cavity = {
     def,
+    proc: procedures[def.id],
     id: def.id,
     name: def.name,
     ailment: def.ailment,
@@ -644,19 +644,23 @@ function buildCavity(def, hazard) {
     phase: Math.random() * Math.PI * 2,
   };
 
-  initTwistState(cavity);
   rebuildCavityGeometry(cavity, 1, false);
+  resetProcedure(cavity);
   return cavity;
 }
 
-function disposeGroupChildren(grp) {
-  while (grp.children.length > 0) {
-    const child = grp.children[0];
-    grp.remove(child);
-    child.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-    });
+function disposeLayout(c) {
+  const shared = new Set([c.rimMat, c.coverMat, c.markMat, c.startRingMat, c.cutFrontMat, c.trayMat]);
+  const materials = new Set();
+  c.layoutGroup.traverse(obj => {
+    obj.geometry?.dispose();
+    if (obj.material && !shared.has(obj.material)) materials.add(obj.material);
+  });
+  for (const mat of materials) {
+    if (mat.map && mat.map !== cachedFleshTex) mat.map.dispose();
+    mat.dispose();
   }
+  c.layoutGroup.clear();
 }
 
 function normalAlong(meas, dist) {
@@ -672,11 +676,13 @@ function normalAlong(meas, dist) {
 function rebuildCavityGeometry(cavity, channelScale = 1, mirror = false, ptsOverride = null) {
   const def = cavity.def;
   cavity.channelScale = channelScale;
+  cavity.mirror = mirror;
   const rawPts = (ptsOverride || def.pts).map(([x, y]) => ({ x: mirror ? -x : x, y }));
   const scaledWidths = def.widths.map((w) => w * channelScale);
-  const path = buildPath(rawPts, scaledWidths);
+  const baySide = ['head', 'foot'].includes(def.id) ? (mirror ? -1 : 1) : 0;
+  const path = buildPath(rawPts, scaledWidths, baySide);
 
-  disposeGroupChildren(cavity.layoutGroup);
+  disposeLayout(cavity);
   const lg = cavity.layoutGroup;
 
   const shape = new THREE.Shape(path.safe.map((p) => new THREE.Vector2(p.x, p.y)));
@@ -731,12 +737,12 @@ function rebuildCavityGeometry(cavity, channelScale = 1, mirror = false, ptsOver
   cutFrontMarker.visible = false;
   lg.add(cutFrontMarker);
 
-  // Zigzag stitch points (6 alternating dots across the incision)
-  const stitchCount = 6;
+  const stitchCount = def.id === 'back' ? 4 : def.id === 'knee' ? 6 : 5;
   const zigOffset = Math.min(0.026, (def.widths[1] || 0.045) * 0.44 * channelScale);
   const knotPts = [];
   for (let i = 0; i < stitchCount; i += 1) {
-    const d = guideMeas.length * (i / (stitchCount - 1));
+    const t = i / (stitchCount - 1);
+    const d = def.id === 'back' ? 0.122 + 0.072 * t : guideMeas.length * t;
     const base = pointAlong(guideMeas, d);
     const n = normalAlong(guideMeas, d);
     const sign = i % 2 === 0 ? 1 : -1;
@@ -836,7 +842,7 @@ function rebuildCavityGeometry(cavity, channelScale = 1, mirror = false, ptsOver
   cavity.well = well;
   cavity.guideMeas = guideMeas;
   cavity.guide = path.points;
-  cavity.gate = buildGateVisual(cavity);
+  cavity.challenge = buildChallenge(cavity);
   cavity.pieceX = path.pocket.x;
   cavity.pieceY = path.pocket.y;
   cavity.prevPieceX = path.pocket.x;
@@ -896,7 +902,7 @@ function paintRim(cavity, elapsed) {
 }
 
 function presentCavity(cavity, dt, elapsed) {
-  const open = cavity.stage === 'open' || cavity.stage === 'extracted';
+  const open = cavity.id !== 'tongue' && (cavity.stage === 'open' || cavity.stage === 'extracted');
   const cutProgress = cavity.stage === 'closed'
     ? Math.min(1, cavity.cutDist / Math.max(0.0001, cavity.guideMeas.length))
     : 0;
@@ -905,17 +911,20 @@ function presentCavity(cavity, dt, elapsed) {
     ? Math.min(1, cavity.stitchIndex / stitchTotal)
     : 0;
   let goal = 0;
-  if (cavity.stage === 'open') goal = 1;
+  if (cavity.stage === 'open' && open) goal = 1;
   else if (cavity.stage === 'extracted') goal = Math.max(0.06, 1 - stitchProgress * 0.94);
   else if (cavity.stage === 'closed') goal = cutProgress * 0.28;
   cavity.openAmt += (goal - cavity.openAmt) * Math.min(1, dt * 10);
-  const slide = cavity.openAmt * 0.072;
+  const slide = cavity.openAmt * (cavity.challenge.bay ? 0.15 : 0.078 * cavity.channelScale);
+  const reveal = Math.max(0, 1 - cavity.openAmt * 1.12);
+  cavity.leftCover.visible = cavity.rightCover.visible = cavity.id !== 'tongue' && reveal > 0;
+  cavity.leftCover.scale.x = cavity.rightCover.scale.x = reveal;
   cavity.leftCover.position.set(cavity.side.x * slide, cavity.side.y * slide, 0.03);
   cavity.rightCover.position.set(-cavity.side.x * slide, -cavity.side.y * slide, 0.03);
 
   cavity.recess.visible = open || (cavity.stage === 'closed' && cavity.cutDist > 0.002);
   for (const rim of cavity.rims) rim.visible = open;
-  cavity.tray.visible = open;
+  cavity.tray.visible = open && cavity.stage === 'open' && cavity.id !== 'back';
   cavity.piece.visible = open && !cavity.stowed;
 
   const cutFromEnd = cavity.cutDir === -1;
@@ -924,7 +933,7 @@ function presentCavity(cavity, dt, elapsed) {
     const ahead = cutFromEnd
       ? dash.userData.along <= cutEdge + 0.001
       : dash.userData.along >= cutEdge - 0.001;
-    dash.visible = cavity.stage === 'closed' && ahead;
+    dash.visible = cavity.stage === 'closed' && !cavity.locked && ahead;
   }
   for (const bit of cavity.slitBits) {
     const opened = cutFromEnd ? bit.userData.along >= cutEdge : bit.userData.along <= cutEdge;
@@ -961,7 +970,7 @@ function presentCavity(cavity, dt, elapsed) {
     cavity.markMat.emissiveIntensity = cavity.locked ? 0.08 : 0.35 + pulse * 0.85;
   }
 
-  cavity.well.visible = open;
+  cavity.well.visible = open && !cavity.challenge.bay;
   if (open) {
     const beat = 0.85 + 0.15 * Math.sin(elapsed * 6 + cavity.phase);
     cavity.well.scale.setScalar(beat * (cavity.flash > 0 ? 1.35 : 1));
@@ -1007,7 +1016,7 @@ function presentCavity(cavity, dt, elapsed) {
     }
   }
 
-  cavity.thread.visible = cavity.stage === 'stitched';
+  cavity.thread.visible = cavity.stage === 'stitched' && cavity.proc.steps.includes('stitch');
 }
 
 function paintSparks(cavity, elapsed) {
@@ -1080,7 +1089,7 @@ function alignGroup(group, normal, exitHint) {
   group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 }
 
-function buildPath(points, widths) {
+function buildPath(points, widths, baySide) {
   const left = [];
   const right = [];
   const n = points.length;
@@ -1129,8 +1138,10 @@ function buildPath(points, widths) {
       }
     }
 
-    left.push({ x: points[i].x + nx * miter, y: points[i].y + ny * miter });
-    right.push({ x: points[i].x - nx * miter, y: points[i].y - ny * miter });
+    // A real side pocket: cover, rim and collision polygon all use the same recess.
+    const bay = i > 0 && i < n - 1 ? 0.078 : 0;
+    left.push({ x: points[i].x + nx * miter - (baySide < 0 ? bay : 0), y: points[i].y + ny * miter });
+    right.push({ x: points[i].x - nx * miter + (baySide > 0 ? bay : 0), y: points[i].y - ny * miter });
   }
 
   const safe = left.concat(right.slice().reverse());

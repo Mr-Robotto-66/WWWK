@@ -3,205 +3,200 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>What's Wrong with Kieran?</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%237c2f3b'/%3E%3C/svg%3E" />
+  <title>What's Wrong with Kieran? — Second Opinion</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%237c2f3b'/%3E%3Cpath d='M8 3v10M3 8h10' stroke='%23fffaf1' stroke-width='4'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700;800&family=Caveat:wght@700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <canvas id="c"></canvas>
+  <canvas id="c" aria-label="Operating table"></canvas>
   <div id="vignette" aria-hidden="true"></div>
-
   <div id="ui">
-    <header id="hud" hidden>
-      <div class="hud-left">
-        <div class="stat">
-          <span class="stat-label">Time</span>
-          <strong id="timer">0:00</strong>
-        </div>
-
-        <div class="stat stat-vial">
-          <span class="stat-label">Blood Vial</span>
-          <div class="vial-row">
-            <div id="blood" class="vial" role="meter" aria-label="Blood loss" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-              <div class="vial-cap"></div>
-              <div class="vial-glass">
-                <div id="blood-fill"></div>
-                <div class="vial-ticks" aria-hidden="true">
-                  <span></span><span></span><span></span><span></span>
-                </div>
-                <div class="vial-glare" aria-hidden="true"></div>
-              </div>
-            </div>
-            <span id="blood-pct" class="vial-pct">0%</span>
+    <section id="title" aria-labelledby="game-name">
+      <div class="intake clipboard">
+        <div class="clip" aria-hidden="true"></div>
+        <div class="sheet">
+          <div class="letterhead label">
+            <span class="cross" aria-hidden="true"></span>Field Hospital
+            <span class="form-id">Table 03</span>
           </div>
-        </div>
-
-        <div class="stat">
-          <span class="stat-label">Cleared</span>
-          <strong id="cleared">0/8</strong>
-        </div>
-
-        <div class="stat">
-          <span class="stat-label">Score</span>
-          <strong id="score">0</strong>
-        </div>
-
-        <div id="streak-pill" class="streak-pill" hidden>
-          <span id="streak-text">2x CLEAN</span>
+          <div class="identity">
+            <h1 id="game-name">What's Wrong<br />with Kieran?</h1>
+            <div class="photo" aria-hidden="true">
+              <svg viewBox="0 0 100 104">
+                <rect width="100" height="104" fill="#afd7c9"/>
+                <path d="M0 22H100M0 45H100M0 68H100M0 91H100" stroke="#d6e9dc" stroke-width="2"/>
+                <g fill="#983e51" stroke="#532c33" stroke-linejoin="round" stroke-width="2.8">
+                  <path d="M8 110Q10 82 33 80L67 80Q90 82 92 110"/>
+                  <path d="M50 96Q12 87 20 73T50 69Q78 59 82 75T50 96Z"/>
+                  <path d="M41 91v10m18-10v10" stroke="#f7eddb"/>
+                </g>
+                <g stroke="#472a27" stroke-width="2.8">
+                  <ellipse cx="19" cy="53" rx="7" ry="9" fill="#dd967a"/>
+                  <ellipse cx="81" cy="53" rx="7" ry="9" fill="#dd967a"/>
+                  <rect x="20" y="10" width="60" height="77" rx="29" fill="#f4b88a"/>
+                  <path d="M20 44Q16 10 50 9T80 44L73 30Q48 18 27 31Z" fill="#553b32"/>
+                  <path d="M21 56L31 65Q50 57 69 65L79 56Q77 87 50 87T21 56Z" fill="#955039"/>
+                  <path d="M43 71h14" stroke-linecap="round" stroke-width="4"/>
+                  <circle cx="36" cy="48" r="12" fill="#fff7e7"/>
+                  <circle cx="64" cy="48" r="12" fill="#fff7e7"/>
+                  <path d="M48 47h4M24 45l-5-2M76 45l5-2"/>
+                  <circle cx="40" cy="48" r="3.3"/><circle cx="68" cy="48" r="3.3"/>
+                  <path d="M28 31l13 3M59 31l13-4" stroke-width="4" stroke-linecap="round"/>
+                  <circle cx="50" cy="57" r="8" fill="#eb4056"/>
+                </g>
+                <circle cx="47" cy="54" r="2" fill="#fff7e7"/>
+              </svg>
+              Kieran
+            </div>
+          </div>
+          <div class="edition"><span class="ink-stamp">Second Opinion</span></div>
+          <div class="brief">
+            <p><strong>Eight complaints.</strong> The patient disputes all eight.</p>
+            <p>Choose the order each round. Drag to untie knots, dodge furniture or stitch a wound. Keep blood loss below 100%.</p>
+          </div>
+          <div class="diff-section">
+            <p class="label" id="diff-label">Select difficulty</p>
+            <div id="diff-picker" role="radiogroup" aria-labelledby="diff-label" aria-describedby="diff-desc">
+              <button type="button" class="diff-btn" data-diff="intern" role="radio" aria-checked="false">Intern</button>
+              <button type="button" class="diff-btn" data-diff="doctor" role="radio" aria-checked="true">Doctor</button>
+              <button type="button" class="diff-btn" data-diff="surgeon" role="radio" aria-checked="false">Surgeon</button>
+            </div>
+            <p id="diff-desc" aria-live="polite"></p>
+          </div>
+          <button id="start" class="primary" type="button">Start Operation <span aria-hidden="true">→</span></button>
+          <p id="records"></p>
         </div>
       </div>
+    </section>
 
-      <div class="hud-right">
-        <button id="chart-toggle" type="button" class="hud-btn" aria-expanded="true">Chart</button>
-        <button id="mute" type="button" class="hud-btn" aria-pressed="false">Sound</button>
-        <button id="pause-btn" type="button" class="hud-btn">Pause</button>
+    <div id="play">
+      <header id="hud" hidden>
+        <div class="readouts surface">
+          <div class="stat">
+            <span class="label">Blood loss</span>
+            <div class="vial-row">
+              <div id="blood" role="meter" aria-label="Blood loss" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="blood-fill"></div>
+              </div>
+              <strong id="blood-pct">0%</strong>
+            </div>
+          </div>
+          <div class="stat"><span class="label">Time</span><strong id="timer">0:00</strong></div>
+          <div class="stat"><span class="label">Cases</span><strong id="cleared">0/8</strong></div>
+          <div class="stat"><span class="label">Score</span><strong id="score">0</strong></div>
+          <div class="stat" title="One Emergency Cover-Up per run">
+            <span class="label">Cover-up</span><strong id="cover" aria-live="polite">1 left</strong>
+          </div>
+          <span id="streak-pill" hidden></span>
+        </div>
+        <div class="tools surface">
+          <button type="button" id="chart-toggle" aria-controls="patient-chart" aria-expanded="true">Case file</button>
+          <button type="button" id="zoomout" hidden>Zoom out</button>
+          <button type="button" id="mute" aria-pressed="false">Sound</button>
+          <button type="button" id="pause-btn">Pause</button>
+        </div>
+      </header>
+
+      <aside id="patient-chart" class="clipboard" hidden aria-label="Patient case file">
+        <div class="clip" aria-hidden="true"></div>
+        <div class="sheet">
+          <div class="letterhead label">Case file <span id="round"></span></div>
+          <h2 id="round-title"></h2>
+          <p id="round-action"></p>
+          <ul id="patient-list"></ul>
+        </div>
+      </aside>
+
+      <div id="guide">
+        <nav id="stepper" hidden aria-label="Procedure steps">
+          <strong id="step-part"></strong>
+          <ol id="step-pills" class="step-pills"></ol>
+        </nav>
+        <div id="routes" hidden role="group" aria-label="Choose a shoulder incision">
+          <button type="button" data-route="short">
+            <svg viewBox="0 0 82 36" aria-hidden="true">
+              <path d="M7 30V9H75V30" class="opening" stroke-width="14"/>
+              <path d="M7 30V9H75V30" class="trace"/>
+            </svg>
+            Short <small>Narrow turn</small>
+          </button>
+          <button type="button" data-route="wide">
+            <svg viewBox="0 0 82 36" aria-hidden="true">
+              <path d="M13 32Q13 13 32 13H50Q69 13 69 32" class="opening" stroke-width="25"/>
+              <path d="M13 32Q13 13 32 13H50Q69 13 69 32" class="trace"/>
+            </svg>
+            Longer <small>Wider turn</small>
+          </button>
+        </div>
+        <p id="hint" hidden role="status"></p>
       </div>
-    </header>
+      <div id="tooltip" hidden></div>
 
-    <nav id="stepper" class="stepper" hidden aria-label="Procedure step">
-      <div class="stepper-head">
-        <span id="step-part" class="step-part">Stomach</span>
-        <span id="step-twist" class="step-twist" hidden></span>
-      </div>
-      <ol class="step-pills">
-        <li data-step="cut"><span class="step-num">1</span> Cut</li>
-        <li data-step="extract"><span class="step-num">2</span> Extract</li>
-        <li data-step="stitch"><span class="step-num">3</span> Stitch</li>
-      </ol>
-    </nav>
-
-    <aside id="patient-chart" class="patient-chart" hidden aria-label="Patient chart">
-      <div class="clipboard-clip" aria-hidden="true"></div>
-      <p class="chart-kicker">Patient Chart</p>
-      <ul id="patient-list"></ul>
-    </aside>
-
-    <div id="coach-hint" class="coach-hint" hidden role="status">
-      <span class="coach-badge">Tip</span>
-      <span id="coach-text"></span>
+      <button id="stamp" type="button" hidden class="sheet" aria-live="polite">
+        <span class="ink-stamp">Cleared</span>
+        <strong id="stamp-part"></strong>
+        <span id="stamp-notes"></span>
+        <span id="stamp-bonus"></span>
+        <span class="skip">Skip →</span>
+      </button>
+      <button id="finale" type="button" hidden aria-live="polite">
+        <span class="slip sheet"><span class="label">First opinion</span>I'm fine.<i>Kieran</i></span>
+        <span class="slip sheet"><span class="label">Second opinion</span>He's fine.<i>Kieran</i></span>
+        <span class="verdict">Both in Kieran’s handwriting. <span class="skip">Skip →</span></span>
+      </button>
     </div>
 
-    <button id="zoomout" type="button" hidden>Zoom Out <span class="key-cap">Esc</span></button>
-    <p id="hint" hidden>Hold at either glowing ring and follow the line.</p>
-    <div id="tooltip" hidden></div>
-
-    <section id="title" class="panel">
-      <div class="title-top">
-        <p class="eyebrow">Field Hospital · Table 3</p>
-        <span class="case-tag">Case #08</span>
-      </div>
-      <h1>What's Wrong<br />with Kieran?</h1>
-      <p class="lede">Seven strange things are rattling around inside Kieran. The eighth one is the whole bit.</p>
-
-      <div class="steps-grid" aria-label="How to play">
-        <figure class="step-card">
-          <svg viewBox="0 0 88 56" class="step-art" aria-hidden="true">
-            <rect x="6" y="8" width="76" height="40" rx="8" fill="#f3e6d3" stroke="#d5bfa3" stroke-width="2" />
-            <line x1="20" y1="28" x2="68" y2="28" stroke="#e23d4e" stroke-width="3" stroke-dasharray="6 5" stroke-linecap="round" />
-            <circle cx="20" cy="28" r="6" fill="none" stroke="#f09c2b" stroke-width="2.5" />
-            <circle cx="68" cy="28" r="6" fill="none" stroke="#f09c2b" stroke-width="2.5" />
-            <path d="M36 26 L52 10 L58 16 L40 28 Z" fill="#1f7a62" stroke="#144d3d" stroke-width="1.5" />
-            <path d="M32 30 L39 24 L41 28 Z" fill="#d9e2ec" stroke="#536270" stroke-width="1.2" />
-          </svg>
-          <figcaption><strong>1. Cut</strong><span>Start at a ring &amp; trace</span></figcaption>
-        </figure>
-
-        <figure class="step-card">
-          <svg viewBox="0 0 88 56" class="step-art" aria-hidden="true">
-            <rect x="6" y="8" width="76" height="40" rx="8" fill="#7d1f30" stroke="#c8d3de" stroke-width="3" />
-            <rect x="60" y="14" width="16" height="28" rx="4" fill="#5ce8c4" opacity="0.85" />
-            <circle cx="34" cy="28" r="9" fill="#ff7eb6" stroke="#5c1f2b" stroke-width="1.5" />
-            <path d="M18 12 L33 26 M26 10 L36 25" stroke="#e2eaf2" stroke-width="2.5" stroke-linecap="round" />
-            <path d="M46 28 L57 28" stroke="#fff6d6" stroke-width="2" stroke-linecap="round" />
-            <path d="M53 24 L58 28 L53 32" fill="none" stroke="#fff6d6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <figcaption><strong>2. Extract</strong><span>Dodge metal into tray</span></figcaption>
-        </figure>
-
-        <figure class="step-card">
-          <svg viewBox="0 0 88 56" class="step-art" aria-hidden="true">
-            <rect x="6" y="8" width="76" height="40" rx="8" fill="#f3e6d3" stroke="#d5bfa3" stroke-width="2" />
-            <line x1="16" y1="28" x2="72" y2="28" stroke="#6c2330" stroke-width="2.5" stroke-linecap="round" />
-            <polyline points="20,19 31,37 44,19 57,37 68,19" fill="none" stroke="#1f7a62" stroke-width="2.5" stroke-linejoin="round" />
-            <circle cx="20" cy="19" r="3.5" fill="#1f7a62" />
-            <circle cx="31" cy="37" r="3.5" fill="#1f7a62" />
-            <circle cx="44" cy="19" r="3.5" fill="#1f7a62" />
-            <circle cx="57" cy="37" r="4" fill="#ffb838" stroke="#7c2f3b" stroke-width="1.5" />
-            <circle cx="68" cy="19" r="3.5" fill="#fffaf1" stroke="#b5a38e" stroke-width="1.5" />
-          </svg>
-          <figcaption><strong>3. Stitch</strong><span>Zigzag dots shut</span></figcaption>
-        </figure>
-      </div>
-
-      <div class="diff-section">
-        <p class="diff-label">Select Difficulty</p>
-        <div id="diff-picker" class="diff-picker" role="radiogroup" aria-label="Difficulty">
-          <button type="button" class="diff-btn" data-diff="intern" role="radio" aria-checked="false">
-            <strong>Intern</strong>
-            <span>Wider &amp; calmer</span>
-          </button>
-          <button type="button" class="diff-btn active" data-diff="doctor" role="radio" aria-checked="true">
-            <strong>Doctor</strong>
-            <span>Balanced</span>
-          </button>
-          <button type="button" class="diff-btn" data-diff="surgeon" role="radio" aria-checked="false">
-            <strong>Surgeon</strong>
-            <span>Tight &amp; fierce</span>
-          </button>
-        </div>
-        <p id="diff-desc" class="diff-desc">Balanced procedure. Steady hands finish with half a vial to spare.</p>
-      </div>
-
-      <div class="title-actions">
-        <button id="start" type="button">Start Operation</button>
-        <p id="records" class="records"></p>
-      </div>
-    </section>
-
-    <section id="pause-modal" class="panel pause-panel" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
-      <p class="eyebrow">Operation Paused</p>
-      <h2 id="pause-title">Scrub Break</h2>
+    <dialog id="pause-modal" class="surface" aria-labelledby="pause-title">
+      <p class="label">Operation paused</p>
+      <h2 id="pause-title">Scrub break</h2>
       <label class="vol-control">
-        <span>Master Volume</span>
-        <input id="vol-slider" type="range" min="0" max="100" value="80" />
+        Volume <input id="vol-slider" type="range" min="0" max="100" value="80" />
         <strong id="vol-label">80%</strong>
       </label>
-      <div class="pause-actions">
-        <button id="resume-btn" type="button" class="btn-primary">Resume</button>
+      <div class="actions">
+        <button id="resume-btn" type="button" class="primary" autofocus>Resume</button>
         <button id="restart-btn" type="button">Restart</button>
-        <button id="quit-btn" type="button">Title Screen</button>
+        <button id="quit-btn" type="button">Title screen</button>
       </div>
-    </section>
+    </dialog>
+    <dialog id="recovery" class="surface" aria-labelledby="recovery-title" aria-describedby="incident terms">
+      <p class="label">Incident report · <span id="incident-part"></span></p>
+      <h2 id="recovery-title">Emergency Cover-Up</h2>
+      <p id="incident"></p>
+      <p id="terms">Retry this case at <strong>50% blood loss</strong>. Completed cases and elapsed time stay on file. Your streak resets and the highest possible grade is A.</p>
+      <p class="label">One cover-up per run</p>
+      <div class="actions">
+        <button id="retry" type="button" class="primary" autofocus>Retry case</button>
+        <button id="end-run" type="button">End run</button>
+      </div>
+    </dialog>
 
-    <section id="stamp" class="stamp" hidden>
-      <p class="stamp-kicker">Stitched &amp; Cleared</p>
-      <h2 id="stamp-part"></h2>
-      <p id="stamp-ailment"></p>
-      <div id="stamp-stars" class="stamp-stars" aria-label="Stars earned"></div>
-      <p id="stamp-dx"></p>
-      <p id="stamp-bonus" class="stamp-bonus" hidden></p>
-    </section>
-
-    <section id="chart" class="chart" hidden>
+    <section id="chart" class="sheet" hidden aria-labelledby="chart-headline">
       <div class="chart-top">
         <div>
-          <p class="eyebrow">Post-Op Chart · <span id="chart-diff">Doctor</span></p>
+          <p class="label">Post-op report · <span id="chart-diff"></span></p>
           <h2 id="chart-headline"></h2>
         </div>
-        <div id="chart-seal" class="chart-seal" hidden>
-          <span id="chart-grade">S</span>
-        </div>
+        <div id="chart-seal"><span class="label">Grade</span><strong id="chart-grade"></strong></div>
       </div>
       <p id="chart-sub"></p>
-      <ol id="chart-list"></ol>
-      <dl id="chart-stats"></dl>
+      <div class="report">
+        <div>
+          <h3 class="label">Cases · Open to review</h3>
+          <ol id="chart-list"></ol>
+        </div>
+        <div>
+          <h3 class="label">Final tally</h3>
+          <dl id="chart-stats"></dl>
+        </div>
+      </div>
       <p id="chart-rank"></p>
-      <div class="chart-actions">
-        <button id="again" type="button">Operate Again</button>
-        <button id="chart-title" type="button">Change Difficulty</button>
+      <div class="actions">
+        <button id="again" type="button" class="primary">Operate Again</button>
+        <button id="chart-title" type="button">Change difficulty</button>
       </div>
     </section>
   </div>

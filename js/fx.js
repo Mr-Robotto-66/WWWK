@@ -15,7 +15,10 @@ const TRAY_SLOTS = [
   [0.10, 0.23],
 ];
 
-const TRAY_CENTER = new THREE.Vector3(1.18, 0.145, -0.2);
+const TRAY_CENTER = new THREE.Vector3(1.18, 0.12, -0.2);
+const DENT_DEPTH = 0.018;
+const FLIGHT_TIME = 0.62;
+const BOUNCE_TIME = 0.48;
 
 export function createFX(scene, camera) {
   const dummy = new THREE.Object3D();
@@ -91,8 +94,8 @@ export function createFX(scene, camera) {
   const trayGroup = new THREE.Group();
   trayGroup.name = 'tray-trophies';
   scene.add(trayGroup);
-  const flights = [];
-  let trayCount = 0;
+  const tray = scene.getObjectByName('instrument-tray');
+  const exhibits = new Map();
 
   // Red flash overlay
   const flashEl = document.createElement('div');
@@ -257,32 +260,89 @@ export function createFX(scene, camera) {
     if (confMesh.instanceColor) confMesh.instanceColor.needsUpdate = true;
   }
 
-  function flyToTray(sourceMesh, startWorld, onLand) {
-    const clone = sourceMesh.clone(true);
-    clone.visible = true;
-    clone.position.copy(startWorld);
-    clone.scale.multiplyScalar(1.35);
-    trayGroup.add(clone);
+  function removeExhibit(id) {
+    const exhibit = exhibits.get(id);
+    if (!exhibit) return;
+    if (id === 'foot' && exhibit.landed) tray?.userData.setDent(exhibit.slot, 0);
+    // Geometry and materials belong to the original cavity piece.
+    trayGroup.remove(exhibit.mesh);
+    exhibits.delete(id);
+  }
 
-    const slot = TRAY_SLOTS[trayCount % TRAY_SLOTS.length];
-    trayCount += 1;
-    const endPos = new THREE.Vector3(
-      TRAY_CENTER.x + slot[0],
-      TRAY_CENTER.y,
-      TRAY_CENTER.z + slot[1]
-    );
-    const peakY = Math.max(startWorld.y, endPos.y) + 0.55;
-    flights.push({
-      mesh: clone,
+  function flyToTray(sourceMesh, startWorld, onLand, id = Symbol()) {
+    removeExhibit(id);
+    const occupied = new Set(Array.from(exhibits.values(), item => item.slot));
+    const slot = TRAY_SLOTS.find(candidate => !occupied.has(candidate)) ?? TRAY_SLOTS[0];
+    const mesh = sourceMesh.clone(true);
+    mesh.visible = true;
+    mesh.scale.multiplyScalar(id === 'foot' ? 1.8 : 1.35);
+
+    // Measure the resting pose so even the upright spring touches the gauze.
+    const pitch = id === 'back' ? 0 : -Math.PI / 2;
+    const yaw = (Math.random() - 0.5) * 0.5;
+    mesh.position.set(0, 0, 0);
+    mesh.rotation.set(pitch, yaw, 0, 'YXZ');
+    const height = -new THREE.Box3().setFromObject(mesh, true).min.y;
+    const end = TRAY_CENTER.clone().add(new THREE.Vector3(slot[0], height, slot[1]));
+    mesh.position.copy(startWorld);
+    trayGroup.add(mesh);
+    exhibits.set(id, {
+      mesh, slot, end, pitch, yaw, height, onLand,
       start: startWorld.clone(),
-      end: endPos,
-      peakY,
-      t: 0,
-      dur: 0.62,
-      spinX: (Math.random() - 0.5) * 7,
-      spinY: (Math.random() - 0.5) * 8,
-      onLand,
+      scale: mesh.scale.clone(),
+      t: 0, landed: false, done: false,
     });
+  }
+
+  function updateExhibits(dt) {
+    for (const [id, exhibit] of exhibits) {
+      if (exhibit.done) continue;
+      const { mesh, start, end, pitch, yaw } = exhibit;
+      exhibit.t += dt;
+      if (!exhibit.landed) {
+        const u = Math.min(1, exhibit.t / FLIGHT_TIME);
+        const arc = 4 * u * (1 - u);
+        mesh.position.lerpVectors(start, end, THREE.MathUtils.smoothstep(u, 0, 1));
+        mesh.position.y += 0.52 * arc;
+        if (id === 'stomach') {
+          // Flit sideways, beating the two cloned wings around their roots.
+          const sway = Math.sin(u * Math.PI * 4) * arc;
+          mesh.position.z += 0.14 * sway;
+          mesh.position.y += 0.065 * Math.sin(u * Math.PI * 6) * arc;
+          mesh.rotation.y = yaw + sway * 0.55;
+          const beat = (0.45 + 0.55 * Math.sin(u * Math.PI * 12)) * arc;
+          const [left, right] = mesh.children;
+          if (left && right) {
+            left.rotation.y = -beat;
+            right.rotation.y = beat;
+          }
+        } else {
+          mesh.rotation.y = yaw + (1 - u) * Math.PI * 2;
+          mesh.rotation.x = pitch + arc * (id === 'foot' ? 0.35 : 1.25);
+        }
+        if (u < 1) continue;
+
+        exhibit.landed = true;
+        exhibit.done = id !== 'back';
+        if (id === 'foot') {
+          tray?.userData.setDent(exhibit.slot, DENT_DEPTH);
+          mesh.position.y -= DENT_DEPTH;
+        }
+        extractSparkles(mesh.position, new THREE.Vector3(0, 1, 0), 8);
+        exhibit.onLand?.();
+        exhibit.onLand = null;
+      }
+
+      if (id === 'back') {
+        const u = Math.min(1, (exhibit.t - FLIGHT_TIME) / BOUNCE_TIME);
+        const hop = Math.abs(Math.sin(u * Math.PI * 2)) * (1 - u);
+        const stretch = 1 - 0.34 * Math.cos(u * Math.PI * 4) * (1 - u);
+        mesh.scale.y = exhibit.scale.y * stretch;
+        mesh.position.y = TRAY_CENTER.y + exhibit.height * stretch + 0.21 * hop;
+        mesh.rotation.z = hop * 0.36;
+        exhibit.done = u >= 1;
+      }
+    }
   }
 
   function spawnPopup(text, worldPos, kind = 'good') {
@@ -386,25 +446,7 @@ export function createFX(scene, camera) {
     }
     if (anyConf) confMesh.instanceMatrix.needsUpdate = true;
 
-    // Update flying extracted pieces
-    for (let i = flights.length - 1; i >= 0; i -= 1) {
-      const f = flights[i];
-      f.t += dt;
-      const u = Math.min(1, f.t / f.dur);
-      const s = u * u * (3 - 2 * u);
-      f.mesh.position.lerpVectors(f.start, f.end, s);
-      const arc = 4 * u * (1 - u);
-      f.mesh.position.y = THREE.MathUtils.lerp(f.start.y, f.end.y, s) + arc * (f.peakY - Math.max(f.start.y, f.end.y) + 0.32);
-      f.mesh.rotation.x += f.spinX * dt;
-      f.mesh.rotation.y += f.spinY * dt;
-      if (u >= 1) {
-        f.mesh.position.copy(f.end);
-        f.mesh.rotation.set(-Math.PI / 2, 0, (Math.random() - 0.5) * 0.8);
-        flights.splice(i, 1);
-        extractSparkles(f.end, new THREE.Vector3(0, 1, 0), 8);
-        if (f.onLand) f.onLand();
-      }
-    }
+    updateExhibits(dt);
 
     // Update red flash overlay
     if (flashAlpha > 0.002) {
@@ -446,11 +488,7 @@ export function createFX(scene, camera) {
     }
     confMesh.instanceMatrix.needsUpdate = true;
 
-    flights.length = 0;
-    trayCount = 0;
-    while (trayGroup.children.length > 0) {
-      trayGroup.remove(trayGroup.children[0]);
-    }
+    for (const id of exhibits.keys()) removeExhibit(id);
     flashAlpha = 0;
     flashEl.style.opacity = '0';
     while (popups.length > 0) {
@@ -465,6 +503,7 @@ export function createFX(scene, camera) {
     extractSparkles,
     confetti,
     flyToTray,
+    removeExhibit,
     spawnPopup,
     triggerRedFlash,
     update,

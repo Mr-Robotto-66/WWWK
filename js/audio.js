@@ -236,6 +236,30 @@ export function createAudio() {
       if (!ensure()) return;
       tone(175, 'square', 0.09, 0.004, 0.02, 0.07, 0, 120);
     },
+    boing() {
+      if (!ensure()) return;
+      // A plucked rise, then two smaller rebounds.
+      tone(175, 'triangle', 0.12, 0.006, 0.02, 0.16, 0, 640);
+      tone(440, 'sine', 0.078, 0.008, 0.02, 0.16, 0.09, 225);
+      tone(295, 'sine', 0.046, 0.008, 0.02, 0.18, 0.23, 390);
+    },
+    stamp() {
+      if (!ensure()) return;
+      noiseBurst(0.095, 0.15, 'bandpass', 1150, 0.75);
+      tone(205, 'triangle', 0.13, 0.003, 0.012, 0.095, 0, 96);
+      noiseBurst(0.055, 0.055, 'highpass', 2600, 0.8, 0.07);
+    },
+    warning() {
+      if (!ensure()) return;
+      tone(587, 'sine', 0.075, 0.009, 0.025, 0.125);
+      tone(494, 'sine', 0.065, 0.009, 0.025, 0.14, 0.13);
+    },
+    thud() {
+      if (!ensure()) return;
+      tone(142, 'sine', 0.17, 0.004, 0.03, 0.21, 0, 48);
+      noiseBurst(0.105, 0.13, 'lowpass', 760, 0.9);
+      tone(385, 'triangle', 0.055, 0.004, 0.018, 0.19, 0.012, 280);
+    },
     kickWarn() {
       if (!ensure()) return;
       tone(260, 'triangle', 0.08, 0.005, 0.03, 0.07, 0, 390);

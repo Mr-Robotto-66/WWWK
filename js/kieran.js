@@ -345,7 +345,6 @@ export function createKieran() {
   function update(dt, gazeWorld) {
     clock += dt;
     buzz = Math.max(0, buzz - dt * 1.35);
-    relief = Math.max(0, relief - dt * 0.75);
     jolt = Math.max(0, jolt - dt * 4.2);
 
     const breatheSpeed = 1.7 + stress * 2.2;
@@ -366,6 +365,13 @@ export function createKieran() {
     }
 
     const faceUp = Math.abs(group.rotation.z) < 1.15;
+    // Smile first, then glance toward the overview camera with one brow
+    // raised. Wait for the flip back so the reaction isn't spent face down.
+    if (faceUp) relief = Math.max(0, relief - dt * 0.75);
+    const glance = faceUp && !gazeWorld && !buzz
+      ? THREE.MathUtils.smoothstep(relief, 0.46, 0.61) *
+        (1 - THREE.MathUtils.smoothstep(relief, 0.98, 1.1))
+      : 0;
     if (gazeWorld && faceUp) {
       head.updateWorldMatrix(true, false);
       localTarget.copy(gazeWorld);
@@ -375,12 +381,12 @@ export function createKieran() {
       shiftPupil(pupilL, ox, oz);
       shiftPupil(pupilR, ox, oz);
     } else {
-      shiftPupil(pupilL, 0, 0);
-      shiftPupil(pupilR, 0, 0);
+      shiftPupil(pupilL, 0.017 * glance, 0.006 * glance);
+      shiftPupil(pupilR, 0.017 * glance, 0.006 * glance);
     }
 
     blinkTimer -= dt;
-    if (blinkTimer <= 0 && buzz < 0.1) {
+    if (blinkTimer <= 0 && buzz < 0.1 && !glance) {
       blinkDur = 0.14;
       blinkTimer = 2.6 + Math.random() * 2.8;
     }
@@ -397,16 +403,17 @@ export function createKieran() {
     }
 
     const pinch = Math.max(wince, buzz * 0.85);
-    browL.rotation.y = -0.22 - pinch * 0.7 + relief * 0.25;
+    browL.rotation.y = -0.22 - pinch * 0.7 + relief * 0.25 - glance * 0.32;
     browR.rotation.y = 0.22 + pinch * 0.7 - relief * 0.25;
-    browL.position.z = browL.userData.base.z - pinch * 0.02 + relief * 0.012;
-    browR.position.z = browR.userData.base.z - pinch * 0.02 + relief * 0.012;
+    browL.position.z = browL.userData.base.z - pinch * 0.02 + relief * 0.012 + glance * 0.014;
+    browR.position.z = browR.userData.base.z - pinch * 0.02 + relief * 0.012 - glance * 0.016;
     browL.position.x = browL.userData.base.x - pinch * 0.012;
     browR.position.x = browR.userData.base.x + pinch * 0.012;
 
     const showYelp = buzz > 0.18;
-    const showRelieved = !showYelp && relief > 0.08;
-    const showGrimace = !showYelp && !showRelieved && (wince > 0.28 || stress > 0.55);
+    const deadpan = glance > 0.35;
+    const showRelieved = !showYelp && !deadpan && relief > 0.08;
+    const showGrimace = !showYelp && !showRelieved && !deadpan && (wince > 0.28 || stress > 0.55);
     mouthYelp.visible = showYelp;
     mouthRelieved.visible = showRelieved;
     mouthGrimace.visible = showGrimace;
@@ -433,8 +440,8 @@ export function createKieran() {
     }
 
     const eyeScale = 1 + buzz * 0.48;
-    eyeL.scale.setScalar(eyeScale);
-    eyeR.scale.setScalar(eyeScale);
+    eyeL.scale.set(eyeScale, eyeScale, eyeScale - glance * 0.24);
+    eyeR.scale.copy(eyeL.scale);
     noseMat.emissiveIntensity = 0.45 + buzz * 2.9;
   }
 
@@ -617,7 +624,7 @@ function addGlasses(head, material, leftEye, rightEye) {
     roughness: 0.08,
     metalness: 0.05,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.13,
   });
   const lensDiscGeo = new THREE.CircleGeometry(0.054, 20);
   lensDiscGeo.scale(1, 0.72, 1);

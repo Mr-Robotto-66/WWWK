@@ -6,9 +6,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const OVERVIEW_POS = new THREE.Vector3(0.95, 3.25, 1.9);
-const OVERVIEW_TARGET = new THREE.Vector3(0, 0.18, 0.02);
-
 export function createScene(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -17,7 +14,7 @@ export function createScene(canvas) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 1.02;
 
   const scene = new THREE.Scene();
   const baseBg = new THREE.Color(0xc5dfd4);
@@ -35,12 +32,12 @@ export function createScene(canvas) {
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 40);
 
-  const hemi = new THREE.HemisphereLight(0xfff6e8, 0x528a76, 0.48);
+  const hemi = new THREE.HemisphereLight(0xfff8ef, 0x81af9e, 0.56);
   scene.add(hemi);
 
   // Overhead surgical lamp acts as the real key light
-  const lampLight = new THREE.DirectionalLight(0xfff4e0, 1.18);
-  lampLight.position.set(1.1, 4.9, 0.85);
+  const lampLight = new THREE.DirectionalLight(0xfff3df, 1.32);
+  lampLight.position.set(2.15, 4.9, 1.25);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(2048, 2048);
   lampLight.shadow.camera.near = 0.4;
@@ -50,7 +47,7 @@ export function createScene(canvas) {
   lampLight.shadow.camera.top = 3.0;
   lampLight.shadow.camera.bottom = -3.0;
   lampLight.shadow.bias = -0.00035;
-  lampLight.shadow.normalBias = 0.015;
+  lampLight.shadow.normalBias = 0.006;
   scene.add(lampLight);
   scene.add(lampLight.target);
   lampLight.target.position.set(0, 0.15, 0.1);
@@ -59,8 +56,8 @@ export function createScene(canvas) {
   fill.position.set(-3.2, 2.5, -1.4);
   scene.add(fill);
 
-  const rimBack = new THREE.DirectionalLight(0xffeedd, 0.25);
-  rimBack.position.set(0.5, 2.2, -3.2);
+  const rimBack = new THREE.DirectionalLight(0xffeedd, 0.48);
+  rimBack.position.set(-1.5, 1.65, -3.2);
   scene.add(rimBack);
 
   const drama = new THREE.SpotLight(0x9ad8ff, 0, 9, 0.5, 0.48, 1.1);
@@ -84,7 +81,7 @@ export function createScene(canvas) {
     composer.addPass(new RenderPass(scene, camera));
     bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.24,
+      0.16,
       0.38,
       1.15
     );
@@ -94,8 +91,11 @@ export function createScene(canvas) {
     composer = null;
   }
 
-  const camPos = OVERVIEW_POS.clone();
-  const camTarget = OVERVIEW_TARGET.clone();
+  const overviewPos = new THREE.Vector3();
+  const overviewTarget = new THREE.Vector3();
+  const camPos = new THREE.Vector3();
+  const camTarget = new THREE.Vector3();
+  let overview = true;
   let anim = null;
   let shake = 0;
   let fovKick = 0;
@@ -103,14 +103,21 @@ export function createScene(canvas) {
   let dramaGoal = 0;
   let monitorStress = 0;
 
-  camera.position.copy(camPos);
-  camera.lookAt(camTarget);
-
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
+
+    // Straighten the bed in portrait and fit the tray beside Kieran. Only
+    // the overview moves; operating cameras keep their exact tool framing.
+    const narrow = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.78, 1.42);
+    const distance = Math.max(4.3, 3.52 / Math.max(0.1, camera.aspect));
+    overviewTarget.set(0.1 * narrow, 0.18, -0.145 - 0.33 * narrow);
+    overviewPos.set(-0.04, 0.96, -0.34).setLength(distance).add(overviewTarget);
+    overviewPos.lerp(new THREE.Vector3(-0.85, 3.75, -1.86), 1 - narrow);
+    if (overview && !anim) snap(overviewPos, overviewTarget);
+
     renderer.setSize(w, h);
     if (composer) composer.setSize(w, h);
     if (bloomPass) bloomPass.resolution.set(w, h);
@@ -119,17 +126,21 @@ export function createScene(canvas) {
   resize();
 
   function moveTo(pos, target, duration = 0.7) {
+    overview = pos === overviewPos && target === overviewTarget;
     anim = {
       fromP: camPos.clone(),
       fromT: camTarget.clone(),
-      toP: pos.clone(),
-      toT: target.clone(),
+      fromQ: camera.quaternion.clone(),
+      toQ: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, target, camera.up)),
+      toP: overview ? overviewPos : pos.clone(),
+      toT: overview ? overviewTarget : target.clone(),
       t: 0,
       duration,
     };
   }
 
   function snap(pos, target) {
+    overview = pos === overviewPos && target === overviewTarget;
     camPos.copy(pos);
     camTarget.copy(target);
     anim = null;
@@ -144,6 +155,10 @@ export function createScene(canvas) {
       const s = u * u * (3 - 2 * u);
       camPos.lerpVectors(anim.fromP, anim.toP, s);
       camTarget.lerpVectors(anim.fromT, anim.toT, s);
+      // Passing directly over the bed makes lookAt flip 180° in one frame.
+      camera.quaternion.slerpQuaternions(anim.fromQ, anim.toQ, s);
+      const distance = THREE.MathUtils.lerp(anim.fromP.distanceTo(anim.fromT), anim.toP.distanceTo(anim.toT), s);
+      camPos.set(0, 0, distance).applyQuaternion(camera.quaternion).add(camTarget);
       if (u >= 1) anim = null;
     }
 
@@ -160,12 +175,13 @@ export function createScene(canvas) {
       camera.position.y += (Math.random() - 0.5) * shake * 0.1;
       camera.position.z += (Math.random() - 0.5) * shake * 0.16;
     }
-    camera.lookAt(camTarget);
+    if (!anim) camera.lookAt(camTarget);
 
     dramaAmt += (dramaGoal - dramaAmt) * Math.min(1, dt * 2.4);
-    hemi.intensity = 0.48 - dramaAmt * 0.34;
-    lampLight.intensity = 1.18 - dramaAmt * 0.72;
+    hemi.intensity = 0.56 - dramaAmt * 0.42;
+    lampLight.intensity = 1.32 - dramaAmt * 0.86;
     fill.intensity = 0.35 - dramaAmt * 0.25;
+    rimBack.intensity = 0.48 - dramaAmt * 0.23;
     drama.intensity = dramaAmt * 7.2;
     background.copy(baseBg).lerp(dramaBg, dramaAmt * 0.9);
     scene.fog.color.copy(background);
@@ -182,8 +198,9 @@ export function createScene(canvas) {
     renderer,
     scene,
     camera,
-    overviewPos: OVERVIEW_POS,
-    overviewTarget: OVERVIEW_TARGET,
+    overviewPos,
+    overviewTarget,
+    pullBack(duration = 0.65) { moveTo(overviewPos, overviewTarget, duration); },
     moveTo,
     snap,
     isMoving: () => anim !== null,
@@ -354,7 +371,7 @@ function buildRoom(scene) {
 
 function buildTable(scene) {
   const padMat = new THREE.MeshStandardMaterial({ color: 0x7bc2ae, roughness: 0.58, metalness: 0.04 });
-  const sheetMat = new THREE.MeshStandardMaterial({ color: 0xe6e0d2, roughness: 0.82 });
+  const sheetMat = new THREE.MeshStandardMaterial({ color: 0xf2e9d7, roughness: 0.92 });
   const steelMat = new THREE.MeshStandardMaterial({ color: 0xd8e0e8, metalness: 0.88, roughness: 0.22 });
   const darkMetal = new THREE.MeshStandardMaterial({ color: 0x56636e, metalness: 0.7, roughness: 0.35 });
 
@@ -370,6 +387,16 @@ function buildTable(scene) {
   sheet.position.y = 0.068;
   sheet.receiveShadow = true;
   scene.add(sheet);
+
+  const seam = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(
+      [[-0.85, -1.58], [0.85, -1.58], [0.85, 1.58], [-0.85, 1.58], [-0.85, -1.58]]
+        .map(([x, z]) => new THREE.Vector3(x, 0.081, z))
+    ),
+    new THREE.LineDashedMaterial({ color: 0x9a5661, dashSize: 0.024, gapSize: 0.015 })
+  );
+  seam.computeLineDistances();
+  scene.add(seam);
 
   // Stainless steel side rails along both edges of the bed
   const railGeo = new THREE.CylinderGeometry(0.016, 0.016, 3.1, 10);
@@ -409,10 +436,12 @@ function buildTable(scene) {
 
   // Properly modelled recessed stainless steel instrument tray on a Mayo stand arm
   const trayGroup = new THREE.Group();
+  trayGroup.name = 'instrument-tray';
   trayGroup.position.set(1.18, 0.1, -0.2);
   scene.add(trayGroup);
 
-  const trayFloor = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.024, 0.74, 3, 0.008), steelMat);
+  // Matching grid spacing lets the folded gauze follow the bent metal.
+  const trayFloor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.024, 0.74, 50, 1, 74), steelMat);
   trayFloor.receiveShadow = true;
   trayFloor.castShadow = true;
   trayGroup.add(trayFloor);
@@ -432,12 +461,38 @@ function buildTable(scene) {
 
   // Folded surgical gauze cloth inside the tray
   const gauze = new THREE.Mesh(
-    new RoundedBoxGeometry(0.42, 0.008, 0.64, 2, 0.003),
-    new THREE.MeshStandardMaterial({ color: 0xe6f3ee, roughness: 0.9 })
+    new THREE.BoxGeometry(0.42, 0.008, 0.64, 42, 1, 64),
+    new THREE.MeshStandardMaterial({ color: 0xe6f3ee, roughness: 0.9, vertexColors: true })
   );
   gauze.position.y = 0.016;
   gauze.receiveShadow = true;
   trayGroup.add(gauze);
+
+  const shade = new THREE.BufferAttribute(new Float32Array(gauze.geometry.attributes.position.count * 3).fill(1), 3);
+  gauze.geometry.setAttribute('color', shade);
+  const layers = [trayFloor, gauze].map(({ geometry }) => ({
+    geometry,
+    rest: geometry.attributes.position.clone(),
+  }));
+  trayGroup.userData.setDent = ([x, z], depth) => {
+    for (const { geometry, rest } of layers) {
+      const { position, color } = geometry.attributes;
+      for (let i = 0; i < rest.count; i += 1) {
+        const r = Math.hypot((rest.getX(i) - x) / 0.085, (rest.getZ(i) - z) / 0.07);
+        if (r > 1) continue;
+        const bowl = 1 - THREE.MathUtils.smoothstep(r, 0.48, 0.84);
+        const lip = Math.max(0, 1 - Math.abs(r - 0.84) / 0.16);
+        position.setY(i, rest.getY(i) + depth * (0.28 * lip - bowl));
+        if (color) {
+          const light = depth ? 1 - 0.45 * bowl : 1;
+          color.setXYZ(i, light, light, light);
+        }
+      }
+      position.needsUpdate = true;
+      if (color) color.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+  };
 
   // Mayo stand support pole under the tray
   const mayoPole = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.76, 12), steelMat);
@@ -451,7 +506,7 @@ function buildTable(scene) {
 
 function buildSurgicalLamp(scene) {
   const lamp = new THREE.Group();
-  lamp.position.set(0.55, 2.75, -0.55);
+  lamp.position.set(1.55, 2.75, -1.3);
   lamp.rotation.set(0.28, -0.15, -0.18);
   scene.add(lamp);
 
